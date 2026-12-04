@@ -23,3 +23,7 @@ prisma/dev.db-journal
 # runtime image uploads
 public/uploads/*
 !public/uploads/.gitkeep
+
+# any stray sqlite databases
+prisma/*.db
+prisma/*.db-journal
