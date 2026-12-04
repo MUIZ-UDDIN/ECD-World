@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
-import { clientIp, rateLimit } from "@/lib/rate-limit";
+import { clientIp, checkRateLimit, recordFailure } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
 
@@ -39,13 +39,15 @@ async function nextReference() {
 
 export async function POST(request: Request) {
   const ip = clientIp(request.headers);
-  const limit = rateLimit(`order:${ip}`, 10, 10 * 60 * 1000);
-  if (!limit.ok) {
+  const limitKey = `order:${ip}`;
+  const check = checkRateLimit(limitKey, 10);
+  if (!check.ok) {
     return NextResponse.json(
       { error: "Too many orders from this address. Please try again shortly." },
-      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
+      { status: 429, headers: { "Retry-After": String(check.retryAfter) } },
     );
   }
+  recordFailure(limitKey, 10 * 60 * 1000);
 
   let payload: unknown;
   try {
