@@ -11,13 +11,6 @@ import { categoryCopy, site } from "@/lib/site";
 
 type Params = { slug: string };
 
-export const revalidate = 60;
-
-export async function generateStaticParams(): Promise<Params[]> {
-  const products = await getProducts();
-  return products.map((product) => ({ slug: product.slug }));
-}
-
 export async function generateMetadata({
   params,
 }: {

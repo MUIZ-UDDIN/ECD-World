@@ -4,6 +4,9 @@ import { SiteHeader } from "@/components/site-header";
 import { getCategories, getSettings, getStoreProducts } from "@/lib/catalog-db";
 import { site } from "@/lib/site";
 
+// Render on demand: the build machine should never need the database.
+export const dynamic = "force-dynamic";
+
 const organisationSchema = {
   "@context": "https://schema.org",
   "@type": "Store",

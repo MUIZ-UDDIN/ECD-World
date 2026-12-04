@@ -1,5 +1,6 @@
 import "server-only";
 
+import { cache } from "react";
 import { prisma } from "@/lib/db";
 import type { Category, Product, Settings, StoreProduct } from "@/lib/catalog";
 
@@ -50,30 +51,30 @@ const include = {
   categories: { select: { slug: true, name: true } },
 };
 
-export async function getProducts({ includeDrafts = false } = {}): Promise<Product[]> {
+export const getProducts = cache(async (includeDrafts = false): Promise<Product[]> => {
   const rows = await prisma.product.findMany({
     where: includeDrafts ? undefined : { published: true },
     orderBy: { name: "asc" },
     include,
   });
   return rows.map((row) => mapProduct(row as ProductRow));
-}
+});
 
-export async function getProductBySlug(slug: string): Promise<Product | null> {
+export const getProductBySlug = cache(async (slug: string): Promise<Product | null> => {
   const row = await prisma.product.findUnique({ where: { slug }, include });
   return row ? mapProduct(row as ProductRow) : null;
-}
+});
 
-export async function getProductsInCategory(slug: string): Promise<Product[]> {
+export const getProductsInCategory = cache(async (slug: string): Promise<Product[]> => {
   const rows = await prisma.product.findMany({
     where: { published: true, categories: { some: { slug } } },
     orderBy: { name: "asc" },
     include,
   });
   return rows.map((row) => mapProduct(row as ProductRow));
-}
+});
 
-export async function getCategories(): Promise<Category[]> {
+export const getCategories = cache(async (): Promise<Category[]> => {
   const rows = await prisma.category.findMany({
     orderBy: { position: "asc" },
     include: {
@@ -94,7 +95,7 @@ export async function getCategories(): Promise<Category[]> {
     image: row.products[0]?.images[0]?.url ?? null,
     blurb: row.blurb,
   }));
-}
+});
 
 export async function getCategoryBySlug(slug: string): Promise<Category | null> {
   const categories = await getCategories();
@@ -106,7 +107,7 @@ export async function getPricedProducts(): Promise<Product[]> {
   return products.filter((product) => product.price !== null);
 }
 
-export async function getStoreProducts(): Promise<StoreProduct[]> {
+export const getStoreProducts = cache(async (): Promise<StoreProduct[]> => {
   const rows = await prisma.product.findMany({
     where: { published: true },
     orderBy: { name: "asc" },
@@ -128,12 +129,12 @@ export async function getStoreProducts(): Promise<StoreProduct[]> {
     categorySlug: row.primaryCategory ?? row.categories[0]?.slug ?? "ecd-materials",
     categoryName: row.categories[0]?.name ?? "ECD",
   }));
-}
+});
 
-export async function getSettings(): Promise<Settings> {
+export const getSettings = cache(async (): Promise<Settings> => {
   const rows = await prisma.setting.findMany();
   return Object.fromEntries(rows.map((row) => [row.key, row.value]));
-}
+});
 
 export async function getProductStats() {
   const [total, priced] = await Promise.all([

@@ -6,6 +6,8 @@ import { SiteHeader } from "@/components/site-header";
 import { getCategories, getSettings, getStoreProducts } from "@/lib/catalog-db";
 import { categoryCopy } from "@/lib/site";
 
+export const dynamic = "force-dynamic";
+
 export default async function NotFound() {
   const [categories, products, settings] = await Promise.all([
     getCategories(),

@@ -8,11 +8,6 @@ import { categoryCopy } from "@/lib/site";
 
 type Params = { category: string };
 
-export async function generateStaticParams(): Promise<Params[]> {
-  const categories = await getCategories();
-  return categories.map((category) => ({ category: category.slug }));
-}
-
 export async function generateMetadata({
   params,
 }: {

@@ -7,8 +7,6 @@ import { getCategories, getPricedProducts, getProducts, getSettings } from "@/li
 import { categoryCopy, site } from "@/lib/site";
 import { whatsappLink } from "@/lib/whatsapp";
 
-export const revalidate = 60;
-
 export const metadata: Metadata = {
   title: "Shop all materials",
   description:

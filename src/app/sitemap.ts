@@ -2,6 +2,8 @@ import type { MetadataRoute } from "next";
 import { getCategories, getProducts } from "@/lib/catalog-db";
 import { site } from "@/lib/site";
 
+export const dynamic = "force-dynamic";
+
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const base = site.url;
   const now = new Date();
