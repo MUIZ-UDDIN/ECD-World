@@ -21,9 +21,9 @@ const CATEGORY_COPY = {
 };
 
 const SETTINGS = {
-  whatsappNumber: "923000000000",
-  email: "eesa.wali@gmail.com",
-  phone: "01792088814",
+  whatsappNumber: "923425061404",
+  email: "shams.hunzai49@gmail.com",
+  phone: "+92 342 5061404",
   announcement: "Free delivery on orders over ₨ 15,000 · Shipped nationwide",
   freeDeliveryThreshold: "15000",
 };

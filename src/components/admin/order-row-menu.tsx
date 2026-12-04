@@ -2,8 +2,11 @@
 
 import Link from "next/link";
 import { ExternalLink, MessageCircle, MoreHorizontal } from "lucide-react";
+import { useCloseDetailsOutside } from "@/lib/use-close-details";
 
 export function OrderRowMenu({ id, phone }: { id: string; phone: string }) {
+  const detailsRef = useCloseDetailsOutside<HTMLDetailsElement>();
+
   const digits = phone.replace(/\D/g, "");
   const wa = digits
     ? digits.startsWith("92")
@@ -14,7 +17,7 @@ export function OrderRowMenu({ id, phone }: { id: string; phone: string }) {
     : null;
 
   return (
-    <details className="relative">
+    <details className="relative" ref={detailsRef}>
       <summary
         className="flex size-8 cursor-pointer list-none items-center justify-center rounded-full text-muted transition-colors hover:bg-shell hover:text-forest"
         aria-label="Order actions"

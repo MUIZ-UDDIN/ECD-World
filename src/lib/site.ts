@@ -9,13 +9,13 @@ export const site = {
   description:
     "Montessori and early-childhood apparatus cut, sanded and finished by hand in our own workshop — plus a small, carefully chosen set of building blocks and toys for the years before formal materials.",
   // TODO: replace with the client's real WhatsApp number (international format, no +)
-  whatsapp: "923000000000",
-  whatsappDisplay: "+92 300 000 0000",
-  email: "eesa.wali@gmail.com",
-  phoneDisplay: "0179 2088814",
+  whatsapp: "923425061404",
+  whatsappDisplay: "+92 342 5061404",
+  email: "shams.hunzai49@gmail.com",
+  phoneDisplay: "+92 342 5061404",
   address: {
-    line1: "Lahore",
-    line2: "Punjab, Pakistan",
+    line1: "Jutial, Gilgit",
+    line2: "Gilgit-Baltistan, Pakistan",
   },
   hours: "Mon–Sat, 10am – 7pm PKT",
   socials: [

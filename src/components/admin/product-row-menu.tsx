@@ -3,10 +3,13 @@
 import Link from "next/link";
 import { ExternalLink, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { deleteProductAction } from "@/lib/admin-actions";
+import { useCloseDetailsOutside } from "@/lib/use-close-details";
 
 export function ProductRowMenu({ id, slug }: { id: string; slug: string }) {
+  const detailsRef = useCloseDetailsOutside<HTMLDetailsElement>();
+
   return (
-    <details className="relative">
+    <details className="relative" ref={detailsRef}>
       <summary
         className="flex size-8 cursor-pointer list-none items-center justify-center rounded-full text-muted transition-colors hover:bg-shell hover:text-forest"
         aria-label="Product actions"
