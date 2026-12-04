@@ -42,7 +42,8 @@ from `src/data/catalog.json`.
 
 | Variable | Purpose |
 | --- | --- |
-| `DATABASE_URL` | `file:./dev.db` locally; a Postgres URL in production |
+| `DATABASE_URL` | Postgres **pooled** connection (Neon integration creates it) |
+| `DATABASE_URL_UNPOOLED` | Postgres direct connection — used by `db push` / migrations |
 | `SESSION_SECRET` | ≥32 chars, signs the admin session cookie |
 | `ADMIN_EMAIL` / `ADMIN_PASSWORD` | used only by `npm run db:seed` |
 | `WP_BASE_URL`, `WP_ADMIN_*` | optional, read-only inspection of the old WordPress site |
@@ -122,11 +123,20 @@ src/
 
 ## Deployment
 
-1. Create a Postgres database (Neon or Supabase free tier is fine).
-2. Set `DATABASE_URL`, `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` in the host.
-3. Change `provider` in `prisma/schema.prisma` to `postgresql`, then run
-   `npx prisma db push` (or `migrate deploy` once you commit migrations) and `npm run db:seed`.
-4. Build command: `npm run build` (runs `prisma generate` first).
+1. **Storage → Neon** in Vercel, region **Singapore (`sin1`)**, connected to the project.
+   The integration creates `DATABASE_URL` (pooled) and `DATABASE_URL_UNPOOLED` (direct).
+2. Add `SESSION_SECRET` in Vercel → Settings → Environment Variables → Production.
+3. From your machine (with both URLs in `.env`):
+   ```bash
+   npx prisma db push      # creates the tables
+   npm run db:seed         # 51 products + admin
+   ```
+4. Build command is `npm run build` (runs `prisma generate` first).
+5. `vercel.json` pins serverless functions to `sin1` so they sit next to the database.
+
+**Preview deployments:** if Neon's "database branch per deployment" is enabled, each preview
+gets an empty branch and will fail the build. Either disable it in the integration, or add
+`prisma db push` to the preview build.
 
 **Image uploads:** they currently write to `public/uploads`, which only works on a server with
 a persistent disk. On Vercel, replace the storage call in
