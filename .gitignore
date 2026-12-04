@@ -27,3 +27,7 @@ public/uploads/*
 # any stray sqlite databases
 prisma/*.db
 prisma/*.db-journal
+
+# scratch screenshots in the repo root
+/*.png
+/*.jpg
