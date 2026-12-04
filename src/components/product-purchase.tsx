@@ -8,7 +8,7 @@ import { WishlistButton } from "@/components/wishlist-button";
 import { formatPrice, type Product } from "@/lib/catalog";
 import { productEnquiryMessage, whatsappLink } from "@/lib/whatsapp";
 
-export function ProductPurchase({ product }: { product: Product }) {
+export function ProductPurchase({ product, whatsapp }: { product: Product; whatsapp?: string }) {
   const [quantity, setQuantity] = useState(1);
   const quote = product.price === null;
   const lineTotal = product.price === null ? null : product.price * quantity;
@@ -63,7 +63,7 @@ export function ProductPurchase({ product }: { product: Product }) {
       <div className="mt-3 flex flex-col gap-3 sm:flex-row">
         <WishlistButton slug={product.slug} variant="inline" className="h-12 flex-1" />
         <a
-          href={whatsappLink(productEnquiryMessage(product))}
+          href={whatsappLink(productEnquiryMessage(product), whatsapp)}
           target="_blank"
           rel="noreferrer"
           className="inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full border border-forest/20 px-5 text-sm font-medium text-forest transition-colors hover:border-forest/40 hover:bg-shell"

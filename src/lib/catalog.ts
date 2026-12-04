@@ -1,11 +1,7 @@
-import catalogJson from "@/data/catalog.json";
-
-export type Category = {
-  slug: string;
-  name: string;
-  count: number;
-  image: string | null;
-};
+/**
+ * Pure catalogue types and formatting helpers.
+ * Data access lives in `catalog-db.ts` (server only).
+ */
 
 export type ProductCategory = {
   slug: string;
@@ -13,7 +9,7 @@ export type ProductCategory = {
 };
 
 export type Product = {
-  id: number;
+  id: string;
   slug: string;
   name: string;
   sku: string | null;
@@ -24,39 +20,34 @@ export type Product = {
   onSale: boolean;
   currency: string;
   inStock: boolean;
+  featured: boolean;
+  published: boolean;
   categories: ProductCategory[];
   primaryCategory: string;
   images: string[];
-  updated: string | null;
 };
 
-type Catalog = {
-  generatedAt: string;
-  categories: Category[];
-  products: Product[];
+export type Category = {
+  slug: string;
+  name: string;
+  count: number;
+  image: string | null;
+  blurb: string;
 };
 
-const catalog = catalogJson as Catalog;
+/** A slim product shape safe to serialise to client components. */
+export type StoreProduct = {
+  slug: string;
+  name: string;
+  price: number | null;
+  image: string | null;
+  categorySlug: string;
+  categoryName: string;
+};
 
-export const products: Product[] = catalog.products;
-export const categories: Category[] = catalog.categories;
-export const catalogGeneratedAt = catalog.generatedAt;
+export type Settings = Record<string, string>;
 
-export const pricedProducts = products.filter((p) => p.price !== null);
-
-export function getProduct(slug: string): Product | undefined {
-  return products.find((p) => p.slug === slug);
-}
-
-export function getCategory(slug: string): Category | undefined {
-  return categories.find((c) => c.slug === slug);
-}
-
-export function productsInCategory(slug: string): Product[] {
-  return products.filter((p) => p.categories.some((c) => c.slug === slug));
-}
-
-const FEATURED_ORDER = [
+export const FEATURED_ORDER = [
   "pink-tower",
   "long-red-rods",
   "cylinder-block-part-1",
@@ -72,47 +63,6 @@ const FEATURED_ORDER = [
 export function featuredRank(slug: string): number {
   const index = FEATURED_ORDER.indexOf(slug);
   return index === -1 ? Number.MAX_SAFE_INTEGER : index;
-}
-
-/** Deterministic "featured" selection so the home page is stable between builds. */
-export function featuredProducts(count = 8): Product[] {
-  const picked: Product[] = [];
-  for (const slug of FEATURED_ORDER) {
-    const found = getProduct(slug);
-    if (found && !picked.includes(found)) picked.push(found);
-  }
-  for (const product of products) {
-    if (picked.length >= count) break;
-    if (!picked.includes(product)) picked.push(product);
-  }
-  return picked.slice(0, count);
-}
-
-export function relatedProducts(product: Product, count = 4): Product[] {
-  const shared = new Set(
-    product.categories.map((c) => c.slug).filter((slug) => slug !== "ecd-materials"),
-  );
-
-  const scored = products
-    .filter((candidate) => candidate.slug !== product.slug)
-    .map((candidate) => ({
-      product: candidate,
-      score: candidate.categories.filter(
-        (c) => shared.has(c.slug) && c.slug !== "ecd-materials",
-      ).length,
-    }))
-    .filter((entry) => entry.score > 0)
-    .sort((a, b) => b.score - a.score);
-
-  const picked = scored.slice(0, count).map((entry) => entry.product);
-  if (picked.length < count) {
-    for (const candidate of products) {
-      if (picked.length >= count) break;
-      if (candidate.slug === product.slug || picked.includes(candidate)) continue;
-      picked.push(candidate);
-    }
-  }
-  return picked;
 }
 
 export function priceLabel(product: Pick<Product, "price">): string {
@@ -131,10 +81,44 @@ export function formatPriceCompact(value: number): string {
   return `₨ ${value}`;
 }
 
-export const priceBounds = (() => {
-  const values = pricedProducts.map((p) => p.price as number);
-  return {
-    min: values.length ? Math.min(...values) : 0,
-    max: values.length ? Math.max(...values) : 0,
-  };
-})();
+/** Related products prefer a shared, non-umbrella category. */
+export function relatedProducts(all: Product[], product: Product, count = 4): Product[] {
+  const shared = new Set(
+    product.categories.map((c) => c.slug).filter((slug) => slug !== "ecd-materials"),
+  );
+
+  const scored = all
+    .filter((candidate) => candidate.slug !== product.slug)
+    .map((candidate) => ({
+      product: candidate,
+      score: candidate.categories.filter(
+        (c) => shared.has(c.slug) && c.slug !== "ecd-materials",
+      ).length,
+    }))
+    .filter((entry) => entry.score > 0)
+    .sort((a, b) => b.score - a.score);
+
+  const picked = scored.slice(0, count).map((entry) => entry.product);
+  if (picked.length < count) {
+    for (const candidate of all) {
+      if (picked.length >= count) break;
+      if (candidate.slug === product.slug || picked.includes(candidate)) continue;
+      picked.push(candidate);
+    }
+  }
+  return picked;
+}
+
+export function featuredProducts(all: Product[], count = 8): Product[] {
+  const bySlug = new Map(all.map((product) => [product.slug, product]));
+  const picked: Product[] = [];
+  for (const slug of FEATURED_ORDER) {
+    const found = bySlug.get(slug);
+    if (found && !picked.includes(found)) picked.push(found);
+  }
+  for (const product of all) {
+    if (picked.length >= count) break;
+    if (!picked.includes(product)) picked.push(product);
+  }
+  return picked.slice(0, count);
+}

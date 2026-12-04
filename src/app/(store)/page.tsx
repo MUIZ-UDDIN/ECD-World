@@ -2,13 +2,14 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { ProductCard } from "@/components/product-card";
+import { featuredProducts, type Product } from "@/lib/catalog";
 import {
-  categories,
-  featuredProducts,
-  getProduct,
-  pricedProducts,
-  products,
-} from "@/lib/catalog";
+  getCategories,
+  getPricedProducts,
+  getProductBySlug,
+  getProducts,
+  getSettings,
+} from "@/lib/catalog-db";
 import { categoryCopy, site, valueProps } from "@/lib/site";
 import { whatsappLink } from "@/lib/whatsapp";
 
@@ -19,10 +20,20 @@ const heroImages = [
   { slug: "color-tablets", label: "Colour Tablets", meta: "Sensorial · 11 pairs" },
 ];
 
-export default function HomePage() {
-  const featured = featuredProducts(8);
+export default async function HomePage() {
+  const [products, categories, pricedProducts, settings] = await Promise.all([
+    getProducts(),
+    getCategories(),
+    getPricedProducts(),
+    getSettings(),
+  ]);
+
+  const featured = featuredProducts(products, 8);
   const readyToShip = pricedProducts.slice(0, 4);
   const categoryTiles = categories.filter((category) => category.slug !== "ecd-materials");
+  const heroItems = await Promise.all(
+    heroImages.map(async (item) => ({ ...item, product: await getProductBySlug(item.slug) })),
+  );
 
   return (
     <>
@@ -87,12 +98,12 @@ export default function HomePage() {
           <div className="relative lg:col-span-6 xl:col-span-7">
             <div className="grid grid-cols-2 gap-3 sm:gap-4">
               <div className="flex flex-col gap-3 sm:gap-4">
-                <HeroTile item={heroImages[0]} className="aspect-3/4" priority />
-                <HeroTile item={heroImages[2]} className="aspect-4/3" />
+                <HeroTile item={heroItems[0]} className="aspect-3/4" priority />
+                <HeroTile item={heroItems[2]} className="aspect-4/3" />
               </div>
               <div className="flex flex-col gap-3 pt-6 sm:gap-4 sm:pt-10">
-                <HeroTile item={heroImages[1]} className="aspect-4/3" priority />
-                <HeroTile item={heroImages[3]} className="aspect-3/4" />
+                <HeroTile item={heroItems[1]} className="aspect-4/3" priority />
+                <HeroTile item={heroItems[3]} className="aspect-3/4" />
               </div>
             </div>
 
@@ -280,6 +291,7 @@ export default function HomePage() {
               <a
                 href={whatsappLink(
                   `Hello ${site.name}, I'd like to discuss a made-to-order set for our classroom.`,
+                  settings.whatsappNumber,
                 )}
                 target="_blank"
                 rel="noreferrer"
@@ -342,6 +354,7 @@ export default function HomePage() {
               <a
                 href={whatsappLink(
                   `Hello ${site.name}, we are outfitting a classroom and would like a quote.`,
+                  settings.whatsappNumber,
                 )}
                 target="_blank"
                 rel="noreferrer"
@@ -369,11 +382,11 @@ function HeroTile({
   className,
   priority,
 }: {
-  item: { slug: string; label: string; meta: string };
+  item: { label: string; meta: string; product: Product | null };
   className?: string;
   priority?: boolean;
 }) {
-  const product = getProduct(item.slug);
+  const product = item.product;
   if (!product?.images[0]) return null;
 
   return (

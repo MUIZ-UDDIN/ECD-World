@@ -1,0 +1,109 @@
+// ECD World admin data model.
+// SQLite for local development; switch `provider` to "postgresql" and set
+// DATABASE_URL for production (see README → Deployment).
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model AdminUser {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  name         String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model Category {
+  id       String    @id @default(cuid())
+  slug     String    @unique
+  name     String
+  blurb    String    @default("")
+  position Int       @default(0)
+  products Product[] @relation("ProductCategories")
+}
+
+model Product {
+  id               String         @id @default(cuid())
+  slug             String         @unique
+  name             String
+  sku              String?
+  shortDescription String         @default("")
+  /// Paragraphs separated by a blank line.
+  description      String         @default("")
+  /// Whole rupees. null = "Price on request" (made to order).
+  price            Int?
+  regularPrice     Int?
+  onSale           Boolean        @default(false)
+  inStock          Boolean        @default(true)
+  featured         Boolean        @default(false)
+  published        Boolean        @default(true)
+  primaryCategory  String?
+  images           ProductImage[]
+  categories       Category[]     @relation("ProductCategories")
+  orderItems       OrderItem[]
+  createdAt        DateTime       @default(now())
+  updatedAt        DateTime       @updatedAt
+
+  @@index([primaryCategory])
+  @@index([published])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  url       String
+  alt       String?
+  position  Int     @default(0)
+
+  @@index([productId])
+}
+
+model Order {
+  id            String      @id @default(cuid())
+  reference     String      @unique
+  /// new | confirmed | packed | shipped | delivered | cancelled
+  status        String      @default("new")
+  customerName  String
+  phone         String
+  city          String
+  address       String
+  notes         String?
+  paymentMethod String      @default("Cash on delivery")
+  subtotal      Int         @default(0)
+  quoteCount    Int         @default(0)
+  whatsappSent  Boolean     @default(false)
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+  items         OrderItem[]
+
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id          String  @id @default(cuid())
+  orderId     String
+  order       Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  productId   String?
+  product     Product? @relation(fields: [productId], references: [id], onDelete: SetNull)
+  productSlug String
+  name        String
+  quantity    Int
+  /// null = priced on request
+  unitPrice   Int?
+
+  @@index([orderId])
+}
+
+model Setting {
+  key   String @id
+  value String
+}

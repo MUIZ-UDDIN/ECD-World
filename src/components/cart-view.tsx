@@ -7,23 +7,23 @@ import { useMemo } from "react";
 import { QuantityStepper } from "@/components/quantity-stepper";
 import { ProductCard } from "@/components/product-card";
 import { summariseCart } from "@/lib/cart";
-import { featuredProducts, formatPrice } from "@/lib/catalog";
-import { categoryCopy, site } from "@/lib/site";
+import { formatPrice, type Product, type StoreProduct } from "@/lib/catalog";
+import { site } from "@/lib/site";
 import { useHydrated } from "@/lib/use-hydrated";
 import { useStore } from "@/store/use-store";
 
-export function CartView() {
+export function CartView({
+  catalog,
+  suggestions,
+}: {
+  catalog: StoreProduct[];
+  suggestions: Product[];
+}) {
   const hydrated = useHydrated();
   const lines = useStore((state) => state.cart);
   const setQuantity = useStore((state) => state.setQuantity);
   const removeFromCart = useStore((state) => state.removeFromCart);
-  const summary = useMemo(() => summariseCart(lines), [lines]);
-  const suggestions = useMemo(() => {
-    const inCart = new Set(lines.map((line) => line.slug));
-    return featuredProducts(12)
-      .filter((product) => !inCart.has(product.slug))
-      .slice(0, 4);
-  }, [lines]);
+  const summary = useMemo(() => summariseCart(lines, catalog), [lines, catalog]);
 
   if (!hydrated) {
     return (
@@ -76,16 +76,15 @@ export function CartView() {
 
         <ul className="mt-4 divide-y divide-line border-y border-line">
           {summary.lines.map((line) => {
-            const category = categoryCopy[line.product.primaryCategory];
             return (
               <li key={line.slug} className="flex min-w-0 gap-4 py-5 sm:gap-5">
                 <Link
                   href={`/product/${line.slug}`}
                   className="relative size-24 shrink-0 overflow-hidden rounded-2xl border border-line bg-white sm:size-28"
                 >
-                  {line.product.images[0] ? (
+                  {line.product.image ? (
                     <Image
-                      src={line.product.images[0]}
+                      src={line.product.image}
                       alt={line.product.name}
                       fill
                       sizes="112px"
@@ -98,7 +97,7 @@ export function CartView() {
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-[0.62rem] font-semibold tracking-[0.16em] text-muted/80 uppercase">
-                        {category?.title ?? line.product.categories[0]?.name}
+                        {line.product.categoryName}
                       </p>
                       <Link
                         href={`/product/${line.slug}`}

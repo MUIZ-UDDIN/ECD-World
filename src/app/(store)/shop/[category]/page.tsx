@@ -3,15 +3,14 @@ import { notFound } from "next/navigation";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { PageHeader } from "@/components/page-header";
 import { ShopBrowser } from "@/components/shop-browser";
-import { getCategory, productsInCategory } from "@/lib/catalog";
+import { getCategories, getCategoryBySlug, getProductsInCategory } from "@/lib/catalog-db";
 import { categoryCopy } from "@/lib/site";
 
 type Params = { category: string };
 
-export function generateStaticParams(): Params[] {
-  return ["blocks", "sensorial", "language", "toys", "ecd-materials"].map((category) => ({
-    category,
-  }));
+export async function generateStaticParams(): Promise<Params[]> {
+  const categories = await getCategories();
+  return categories.map((category) => ({ category: category.slug }));
 }
 
 export async function generateMetadata({
@@ -20,24 +19,27 @@ export async function generateMetadata({
   params: Promise<Params>;
 }): Promise<Metadata> {
   const { category: slug } = await params;
-  const category = getCategory(slug);
+  const category = await getCategoryBySlug(slug);
   if (!category) return { title: "Collection not found" };
   const copy = categoryCopy[slug];
   const title = copy?.title ?? category.name;
 
   return {
     title,
-    description: `${copy?.blurb ?? category.name} — ${category.count} handcrafted pieces from the ECD World workshop. Prices in PKR, shipped across Pakistan.`,
+    description: `${copy?.blurb ?? category.blurb} — ${category.count} handcrafted pieces from the ECD World workshop. Prices in PKR, shipped across Pakistan.`,
     alternates: { canonical: `/shop/${slug}` },
   };
 }
 
 export default async function CategoryPage({ params }: { params: Promise<Params> }) {
   const { category: slug } = await params;
-  const category = getCategory(slug);
+  const [category, items, categories] = await Promise.all([
+    getCategoryBySlug(slug),
+    getProductsInCategory(slug),
+    getCategories(),
+  ]);
   if (!category) notFound();
 
-  const items = productsInCategory(slug);
   const copy = categoryCopy[slug];
 
   return (
@@ -45,7 +47,7 @@ export default async function CategoryPage({ params }: { params: Promise<Params>
       <PageHeader
         eyebrow={`Collection ${copy?.index ?? ""}`}
         title={copy?.title ?? category.name}
-        description={copy?.blurb}
+        description={copy?.blurb ?? category.blurb}
       >
         <Breadcrumbs
           items={[
@@ -58,7 +60,11 @@ export default async function CategoryPage({ params }: { params: Promise<Params>
       </PageHeader>
 
       <div className="wrap pt-2 pb-20 md:pb-28">
-        <ShopBrowser items={items} fixedCategory={slug} />
+        <ShopBrowser
+          items={items}
+          categories={categories}
+          fixedCategory={slug}
+        />
       </div>
     </>
   );

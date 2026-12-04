@@ -2,10 +2,10 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowRight, Check, Lock, MessageCircle } from "lucide-react";
+import { ArrowRight, Check, Loader2, Lock, MessageCircle } from "lucide-react";
 import { useMemo, useState } from "react";
 import { summariseCart } from "@/lib/cart";
-import { formatPrice } from "@/lib/catalog";
+import { formatPrice, type StoreProduct } from "@/lib/catalog";
 import { site } from "@/lib/site";
 import { useHydrated } from "@/lib/use-hydrated";
 import { cn } from "@/lib/utils";
@@ -16,11 +16,17 @@ type Errors = Partial<Record<"name" | "phone" | "city" | "address", string>>;
 
 const paymentOptions = ["Cash on delivery", "Bank transfer"] as const;
 
-export function CheckoutView() {
+export function CheckoutView({
+  catalog,
+  whatsapp,
+}: {
+  catalog: StoreProduct[];
+  whatsapp?: string;
+}) {
   const hydrated = useHydrated();
   const cart = useStore((state) => state.cart);
   const clearCart = useStore((state) => state.clearCart);
-  const summary = useMemo(() => summariseCart(cart), [cart]);
+  const summary = useMemo(() => summariseCart(cart, catalog), [cart, catalog]);
 
   const [form, setForm] = useState<CustomerDetails>({
     name: "",
@@ -33,6 +39,9 @@ export function CheckoutView() {
   const [errors, setErrors] = useState<Errors>({});
   const [sent, setSent] = useState(false);
   const [lastLink, setLastLink] = useState("");
+  const [reference, setReference] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   if (!hydrated) {
     return (
@@ -51,6 +60,11 @@ export function CheckoutView() {
             <Check className="size-6" aria-hidden />
           </div>
           <h2 className="mt-6 font-display text-3xl text-forest">Order ready to send</h2>
+          {reference && (
+            <p className="mt-2 inline-flex items-center rounded-full border border-line bg-shell/60 px-3 py-1 text-[0.72rem] tracking-[0.08em] text-muted">
+              Reference {reference}
+            </p>
+          )}
           <p className="mt-3 text-sm leading-relaxed text-muted">
             WhatsApp should have opened with your order. Send that message and our team
             will confirm stock, delivery and the quote for any made-to-order pieces.
@@ -72,6 +86,7 @@ export function CheckoutView() {
               onClick={() => {
                 clearCart();
                 setSent(false);
+                setReference("");
                 setForm({
                   name: "",
                   phone: "",
@@ -130,18 +145,51 @@ export function CheckoutView() {
     return next;
   };
 
-  const handleSubmit = (event: React.FormEvent) => {
+  const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
     const nextErrors = validate();
     if (Object.keys(nextErrors).length > 0) {
       setErrors(nextErrors);
       return;
     }
-    const message = buildOrderMessage(summary.lines, form);
-    const link = whatsappLink(message);
-    setLastLink(link);
-    window.open(link, "_blank", "noopener,noreferrer");
-    setSent(true);
+
+    setSubmitting(true);
+    setSubmitError(null);
+    try {
+      const response = await fetch("/api/orders", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          customerName: form.name,
+          phone: form.phone,
+          city: form.city,
+          address: form.address,
+          notes: form.notes,
+          paymentMethod: form.payment,
+          items: summary.lines.map((line) => ({
+            slug: line.slug,
+            quantity: line.quantity,
+          })),
+        }),
+      });
+      const data = (await response.json()) as { reference?: string; error?: string };
+      if (!response.ok || !data.reference) {
+        throw new Error(data.error ?? "We could not save the order.");
+      }
+
+      const message = buildOrderMessage(summary.lines, form, data.reference);
+      const link = whatsappLink(message, whatsapp);
+      setLastLink(link);
+      setReference(data.reference);
+      window.open(link, "_blank", "noopener,noreferrer");
+      setSent(true);
+    } catch (error) {
+      setSubmitError(
+        error instanceof Error ? error.message : "Something went wrong. Please try again.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -262,12 +310,23 @@ export function CheckoutView() {
           </p>
         </section>
 
+        {submitError && (
+          <p role="alert" className="mt-6 rounded-xl bg-blush/50 px-4 py-3 text-[0.8rem] text-clay">
+            {submitError}
+          </p>
+        )}
+
         <button
           type="submit"
-          className="mt-9 flex w-full items-center justify-center gap-2 rounded-full bg-forest px-6 py-4 text-sm font-medium text-cream transition-colors hover:bg-pine sm:w-auto sm:px-10"
+          disabled={submitting}
+          className="mt-9 flex w-full items-center justify-center gap-2 rounded-full bg-forest px-6 py-4 text-sm font-medium text-cream transition-colors hover:bg-pine disabled:opacity-60 sm:w-auto sm:px-10"
         >
-          <MessageCircle className="size-4" aria-hidden />
-          Send order on WhatsApp
+          {submitting ? (
+            <Loader2 className="size-4 animate-spin" aria-hidden />
+          ) : (
+            <MessageCircle className="size-4" aria-hidden />
+          )}
+          {submitting ? "Saving order…" : "Send order on WhatsApp"}
         </button>
         <p className="mt-3 flex items-center gap-1.5 text-[0.72rem] text-muted">
           <Lock className="size-3" aria-hidden />
@@ -283,9 +342,9 @@ export function CheckoutView() {
             {summary.lines.map((line) => (
               <li key={line.slug} className="flex items-center gap-3">
                 <div className="relative size-12 shrink-0 overflow-hidden rounded-xl border border-line bg-white">
-                  {line.product.images[0] ? (
+                  {line.product.image ? (
                     <Image
-                      src={line.product.images[0]}
+                      src={line.product.image}
                       alt=""
                       fill
                       sizes="48px"

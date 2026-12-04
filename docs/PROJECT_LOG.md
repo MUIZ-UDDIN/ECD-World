@@ -4,6 +4,43 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-04 — Custom admin panel, replacing WordPress
+
+**Decision.** The old WP install has 51 products, **2 orders ever**, 8 plugins and WooCommerce
+8.3.0 (2023). Keeping it as a headless CMS would preserve the security surface without adding
+value, so the client gets a small admin inside the Next app instead.
+
+**Built.**
+- Prisma 6 + SQLite (Postgres-ready schema) — `AdminUser`, `Product`, `ProductImage`,
+  `Category`, `Order`, `OrderItem`, `Setting`.
+- Auth: bcrypt + signed JWT (`jose`) in an HttpOnly cookie, guarded by `src/proxy.ts`.
+- Admin screens: dashboard, products (search/add/edit/delete, images, price-on-request,
+  categories), orders (list/detail/status), settings (WhatsApp, email, announcement, password).
+- Image upload route with sharp → WebP; session-guarded.
+- Orders are now persisted: `POST /api/orders` recalculates prices server-side, issues a
+  reference (`ECD-YYYY-NNNN`), and checkout opens WhatsApp with that reference.
+- Storefront refactored to read from the database (`catalog-db.ts`), with a `(store)` route
+  group so admin doesn't inherit the storefront chrome. Edits revalidate via `revalidatePath`.
+
+**Gotchas hit.**
+- Prisma 7 removed `url` from `schema.prisma` and requires driver adapters → pinned the stable
+  **6.19.3** line instead.
+- `WP_BASE_URL` in `.env.local` included `/wp-admin/`, so scripts were building
+  `/wp-admin//wp-login.php`. Normalise the base by stripping the path.
+- WordPress login appeared to fail: credentials were fine, but .NET's `CookieContainer` drops
+  `wordpress_sec_*` because WP sets it at two paths. Managed the `Cookie` header manually.
+- sharp failed inside the route until it was externalised — `serverExternalPackages: ["sharp"]`.
+- Next 16 deprecates `middleware.ts`; renamed to `src/proxy.ts`.
+
+**Verified.** Build passes; login guard; 51 products; edit → storefront shows the new price;
+order created via checkout appears in admin; uploads return WebP; 15 routes at 320/390 px with
+no overflow.
+
+**Open.** Change the seeded admin password; move uploads to object storage; switch to Postgres
+before deploy; real WhatsApp number.
+
+---
+
 ## 2026-11-25 — Mobile fixes: long product names, footer alignment, 320 px
 
 - **Root cause of the cart overflow:** long product names ("Brown Stair (Brown Lacquer)",

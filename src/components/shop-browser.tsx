@@ -3,7 +3,7 @@
 import { useMemo, useState } from "react";
 import { Check, SlidersHorizontal, X } from "lucide-react";
 import { ProductCard } from "@/components/product-card";
-import { categories, featuredRank, type Product } from "@/lib/catalog";
+import { featuredRank, type Category, type Product } from "@/lib/catalog";
 import { categoryCopy } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
@@ -18,11 +18,17 @@ const sortLabels: Record<SortKey, string> = {
 
 type ShopBrowserProps = {
   items: Product[];
+  categories: Category[];
   fixedCategory?: string;
   initialQuery?: string;
 };
 
-export function ShopBrowser({ items, fixedCategory, initialQuery = "" }: ShopBrowserProps) {
+export function ShopBrowser({
+  items,
+  categories,
+  fixedCategory,
+  initialQuery = "",
+}: ShopBrowserProps) {
   const [activeCategory, setActiveCategory] = useState<string>("all");
   const [sort, setSort] = useState<SortKey>("featured");
   const [pricedOnly, setPricedOnly] = useState(false);

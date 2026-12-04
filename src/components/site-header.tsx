@@ -6,14 +6,26 @@ import { useEffect, useState } from "react";
 import { Heart, Menu, Search, ShoppingBag, X } from "lucide-react";
 import { SearchDialog } from "@/components/search-dialog";
 import { Wordmark } from "@/components/wordmark";
-import { shopMenu, navLinks } from "@/lib/nav";
+import { buildShopMenu, buildNavLinks } from "@/lib/nav";
+import type { Category, StoreProduct } from "@/lib/catalog";
 import { site } from "@/lib/site";
 import { useHydrated } from "@/lib/use-hydrated";
 import { cn } from "@/lib/utils";
 import { useStore } from "@/store/use-store";
 
-export function SiteHeader() {
+export function SiteHeader({
+  categories,
+  products,
+  whatsapp,
+}: {
+  categories: Category[];
+  products: StoreProduct[];
+  whatsapp?: string;
+}) {
   const pathname = usePathname();
+  const navLinks = buildNavLinks(categories);
+  const shopMenu = buildShopMenu(categories);
+  const waNumber = whatsapp || site.whatsapp;
   const hydrated = useHydrated();
   const [scrolled, setScrolled] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -204,12 +216,12 @@ export function SiteHeader() {
           </div>
 
           <a
-            href={`https://wa.me/${site.whatsapp}`}
+            href={`https://wa.me/${waNumber}`}
             target="_blank"
             rel="noreferrer"
             className="mt-8 inline-flex items-center justify-center gap-2 rounded-full bg-cream px-5 py-3.5 text-sm font-medium text-forest"
           >
-            WhatsApp us · {site.whatsappDisplay}
+            WhatsApp us · +{waNumber}
           </a>
           <p className="mt-3 text-center text-[0.68rem] tracking-[0.18em] text-cream/40 uppercase">
             {site.hours}
@@ -217,7 +229,12 @@ export function SiteHeader() {
         </nav>
       </div>
 
-      <SearchDialog open={searchOpen} onClose={() => setSearchOpen(false)} />
+      <SearchDialog
+        open={searchOpen}
+        onClose={() => setSearchOpen(false)}
+        products={products}
+        categories={categories}
+      />
     </>
   );
 }

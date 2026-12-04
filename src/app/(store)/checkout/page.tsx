@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CheckoutView } from "@/components/checkout-view";
+import { getSettings, getStoreProducts } from "@/lib/catalog-db";
 
 export const metadata: Metadata = {
   title: "Checkout",
@@ -8,7 +9,9 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export default function CheckoutPage() {
+export default async function CheckoutPage() {
+  const [catalog, settings] = await Promise.all([getStoreProducts(), getSettings()]);
+
   return (
     <>
       <div className="border-b border-line bg-cream">
@@ -26,7 +29,7 @@ export default function CheckoutPage() {
           </p>
         </div>
       </div>
-      <CheckoutView />
+      <CheckoutView catalog={catalog} whatsapp={settings.whatsappNumber} />
     </>
   );
 }

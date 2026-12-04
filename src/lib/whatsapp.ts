@@ -11,8 +11,8 @@ export type CustomerDetails = {
   payment?: string;
 };
 
-export function whatsappLink(message: string) {
-  return `https://wa.me/${site.whatsapp}?text=${encodeURIComponent(message)}`;
+export function whatsappLink(message: string, number?: string) {
+  return `https://wa.me/${number || site.whatsapp}?text=${encodeURIComponent(message)}`;
 }
 
 export function productEnquiryMessage(product: Product) {
@@ -27,7 +27,11 @@ export function productEnquiryMessage(product: Product) {
   ].join("\n");
 }
 
-export function buildOrderMessage(lines: ResolvedLine[], customer: CustomerDetails) {
+export function buildOrderMessage(
+  lines: ResolvedLine[],
+  customer: CustomerDetails,
+  reference?: string,
+) {
   const priced = lines.filter((line) => line.product.price !== null);
   const quoted = lines.filter((line) => line.product.price === null);
   const subtotal = priced.reduce(
@@ -45,6 +49,7 @@ export function buildOrderMessage(lines: ResolvedLine[], customer: CustomerDetai
 
   const blocks = [
     `*New order — ${site.name}*`,
+    ...(reference ? [`Ref: ${reference}`] : []),
     ``,
     `*Items*`,
     ...itemLines,

@@ -5,14 +5,25 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUpRight, Search, X } from "lucide-react";
-import { priceLabel, products } from "@/lib/catalog";
-import { shopMenu } from "@/lib/nav";
+import { priceLabel, type Category, type StoreProduct } from "@/lib/catalog";
+import { buildShopMenu } from "@/lib/nav";
 import { cn } from "@/lib/utils";
 
-export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export function SearchDialog({
+  open,
+  onClose,
+  products,
+  categories,
+}: {
+  open: boolean;
+  onClose: () => void;
+  products: StoreProduct[];
+  categories: Category[];
+}) {
   const [query, setQuery] = useState("");
   const inputRef = useRef<HTMLInputElement>(null);
   const router = useRouter();
+  const shopMenu = buildShopMenu(categories);
 
   useEffect(() => {
     if (!open) return;
@@ -34,13 +45,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
     if (!term) return [];
     return products
       .filter((product) => {
-        const haystack = [
-          product.name,
-          product.sku ?? "",
-          ...product.categories.map((c) => c.name),
-        ]
-          .join(" ")
-          .toLowerCase();
+        const haystack = [product.name, product.categoryName].join(" ").toLowerCase();
         return term.split(/\s+/).every((word) => haystack.includes(word));
       })
       .slice(0, 6);
@@ -134,9 +139,9 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
                     className="group flex items-center gap-4 px-5 py-3.5 transition-colors hover:bg-white/70"
                   >
                     <div className="relative size-12 shrink-0 overflow-hidden rounded-xl bg-shell">
-                      {product.images[0] ? (
+                      {product.image ? (
                         <Image
-                          src={product.images[0]}
+                          src={product.image}
                           alt=""
                           fill
                           sizes="48px"
@@ -147,7 +152,7 @@ export function SearchDialog({ open, onClose }: { open: boolean; onClose: () => 
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-ink">{product.name}</p>
                       <p className="mt-0.5 text-[0.7rem] tracking-wide text-muted uppercase">
-                        {product.categories[0]?.name}
+                        {product.categoryName}
                       </p>
                     </div>
                     <span

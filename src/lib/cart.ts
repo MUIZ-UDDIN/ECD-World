@@ -1,12 +1,16 @@
-import { getProduct, type Product } from "@/lib/catalog";
-import { formatPrice } from "@/lib/catalog";
+import type { StoreProduct } from "@/lib/catalog";
 import type { CartLine } from "@/store/use-store";
 
-export type ResolvedLine = CartLine & { product: Product };
+export type ResolvedLine = CartLine & { product: StoreProduct };
 
-export function resolveLines(lines: CartLine[]): ResolvedLine[] {
+export function productIndex(products: StoreProduct[]) {
+  return new Map(products.map((product) => [product.slug, product]));
+}
+
+export function resolveLines(lines: CartLine[], products: StoreProduct[]): ResolvedLine[] {
+  const index = productIndex(products);
   return lines.flatMap((line) => {
-    const product = getProduct(line.slug);
+    const product = index.get(line.slug);
     return product ? [{ ...line, product }] : [];
   });
 }
@@ -19,8 +23,8 @@ export type CartSummary = {
   pricedCount: number;
 };
 
-export function summariseCart(lines: CartLine[]): CartSummary {
-  const resolved = resolveLines(lines);
+export function summariseCart(lines: CartLine[], products: StoreProduct[]): CartSummary {
+  const resolved = resolveLines(lines, products);
   const priced = resolved.filter((line) => line.product.price !== null);
   return {
     lines: resolved,
@@ -36,17 +40,4 @@ export function summariseCart(lines: CartLine[]): CartSummary {
 
 export function lineTotal(line: ResolvedLine): number | null {
   return line.product.price === null ? null : line.product.price * line.quantity;
-}
-
-export function summariseOrder(lines: ResolvedLine[]) {
-  const priced = lines.filter((line) => line.product.price !== null);
-  const subtotal = priced.reduce(
-    (sum, line) => sum + (line.product.price as number) * line.quantity,
-    0,
-  );
-  return {
-    subtotal,
-    hasQuoteItems: priced.length !== lines.length,
-    pricedLabels: priced.map((line) => formatPrice((line.product.price as number) * line.quantity)),
-  };
 }

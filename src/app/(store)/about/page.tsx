@@ -3,7 +3,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
-import { categories, getProduct, products } from "@/lib/catalog";
+import { getCategories, getProducts, getSettings } from "@/lib/catalog-db";
 import { site } from "@/lib/site";
 import { whatsappLink } from "@/lib/whatsapp";
 
@@ -14,12 +14,15 @@ export const metadata: Metadata = {
   alternates: { canonical: "/about" },
 };
 
-function shot(slug: string) {
-  const product = getProduct(slug);
-  return product?.images[0] ?? null;
-}
+export default async function AboutPage() {
+  const [products, categories, settings] = await Promise.all([
+    getProducts(),
+    getCategories(),
+    getSettings(),
+  ]);
+  const bySlug = new Map(products.map((product) => [product.slug, product]));
+  const shot = (slug: string) => bySlug.get(slug)?.images[0] ?? null;
 
-export default function AboutPage() {
   const heroImage = shot("brown-stair-brown-lacquer");
   const secondaryImage = shot("geometric-solids-with-stand");
 
@@ -180,7 +183,10 @@ export default function AboutPage() {
                   <ArrowRight className="size-4" aria-hidden />
                 </Link>
                 <a
-                  href={whatsappLink(`Hello ${site.name}, I'd like to ask about a custom set.`)}
+                  href={whatsappLink(
+                    `Hello ${site.name}, I'd like to ask about a custom set.`,
+                    settings.whatsappNumber,
+                  )}
                   target="_blank"
                   rel="noreferrer"
                   className="inline-flex items-center gap-2 rounded-full border border-cream/25 px-5 py-3 text-sm font-medium text-cream/90 hover:border-cream/50"

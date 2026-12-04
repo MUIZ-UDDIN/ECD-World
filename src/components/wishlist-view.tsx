@@ -4,25 +4,24 @@ import Image from "next/image";
 import Link from "next/link";
 import { ArrowRight, Heart, ShoppingBag, X } from "lucide-react";
 import { useMemo, useState } from "react";
-import { getProduct, priceLabel } from "@/lib/catalog";
-import { categoryCopy } from "@/lib/site";
+import { priceLabel, type StoreProduct } from "@/lib/catalog";
 import { useHydrated } from "@/lib/use-hydrated";
 import { useStore } from "@/store/use-store";
 
-export function WishlistView() {
+export function WishlistView({ catalog }: { catalog: StoreProduct[] }) {
   const hydrated = useHydrated();
   const wishlist = useStore((state) => state.wishlist);
   const removeFromWishlist = useStore((state) => state.removeFromWishlist);
   const addToCart = useStore((state) => state.addToCart);
   const [addedAll, setAddedAll] = useState(false);
 
-  const items = useMemo(
-    () => wishlist.flatMap((slug) => {
-      const product = getProduct(slug);
+  const items = useMemo(() => {
+    const index = new Map(catalog.map((product) => [product.slug, product]));
+    return wishlist.flatMap((slug) => {
+      const product = index.get(slug);
       return product ? [product] : [];
-    }),
-    [wishlist],
-  );
+    });
+  }, [wishlist, catalog]);
 
   if (!hydrated) {
     return (
@@ -84,7 +83,6 @@ export function WishlistView() {
 
       <ul className="mt-6 grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
         {items.map((product) => {
-          const category = categoryCopy[product.primaryCategory];
           const quote = product.price === null;
 
           return (
@@ -94,9 +92,9 @@ export function WishlistView() {
             >
               <div className="relative aspect-4/5 overflow-hidden bg-shell/70">
                 <Link href={`/product/${product.slug}`} aria-label={product.name}>
-                  {product.images[0] ? (
+                  {product.image ? (
                     <Image
-                      src={product.images[0]}
+                      src={product.image}
                       alt={product.name}
                       fill
                       sizes="(max-width: 640px) 50vw, 25vw"
@@ -116,7 +114,7 @@ export function WishlistView() {
 
               <div className="flex flex-1 flex-col px-4 pt-4 pb-4 sm:px-5">
                 <p className="text-[0.62rem] font-semibold tracking-[0.16em] text-muted/80 uppercase">
-                  {category?.title ?? product.categories[0]?.name}
+                  {product.categoryName}
                 </p>
                 <Link
                   href={`/product/${product.slug}`}

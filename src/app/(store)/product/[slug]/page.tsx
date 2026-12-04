@@ -5,12 +5,16 @@ import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ProductCard } from "@/components/product-card";
 import { ProductGallery } from "@/components/product-gallery";
 import { ProductPurchase } from "@/components/product-purchase";
-import { getProduct, products, relatedProducts } from "@/lib/catalog";
+import { relatedProducts } from "@/lib/catalog";
+import { getProductBySlug, getProducts, getSettings } from "@/lib/catalog-db";
 import { categoryCopy, site } from "@/lib/site";
 
 type Params = { slug: string };
 
-export function generateStaticParams(): Params[] {
+export const revalidate = 60;
+
+export async function generateStaticParams(): Promise<Params[]> {
+  const products = await getProducts();
   return products.map((product) => ({ slug: product.slug }));
 }
 
@@ -20,7 +24,7 @@ export async function generateMetadata({
   params: Promise<Params>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const product = getProduct(slug);
+  const product = await getProductBySlug(slug);
   if (!product) return { title: "Product not found" };
 
   const description =
@@ -42,12 +46,16 @@ export async function generateMetadata({
 
 export default async function ProductPage({ params }: { params: Promise<Params> }) {
   const { slug } = await params;
-  const product = getProduct(slug);
+  const [product, all, settings] = await Promise.all([
+    getProductBySlug(slug),
+    getProducts(),
+    getSettings(),
+  ]);
   if (!product) notFound();
 
   const category = product.categories.find((c) => c.slug === product.primaryCategory);
   const categoryTitle = categoryCopy[category?.slug ?? ""]?.title ?? category?.name ?? "Shop";
-  const related = relatedProducts(product, 4);
+  const related = relatedProducts(all, product, 4);
   const quote = product.price === null;
   const workshopMade = !["blocks", "toys"].includes(product.primaryCategory);
 
@@ -57,7 +65,7 @@ export default async function ProductPage({ params }: { params: Promise<Params> 
     name: product.name,
     sku: product.sku ?? undefined,
     description: product.shortDescription || product.description.join(" "),
-    image: product.images.map((image) => `${site.url ?? "https://ecdworld.com"}${image}`),
+    image: product.images.map((image) => `${site.url}${image}`),
     brand: { "@type": "Brand", name: site.name },
     category: category?.name,
     ...(product.price !== null
@@ -126,7 +134,7 @@ export default async function ProductPage({ params }: { params: Promise<Params> 
               </p>
             )}
 
-            <ProductPurchase product={product} />
+            <ProductPurchase product={product} whatsapp={settings.whatsappNumber} />
 
             <div className="mt-8 divide-y divide-line border-t border-line">
               <Detail title="Description" defaultOpen>

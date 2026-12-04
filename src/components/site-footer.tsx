@@ -1,8 +1,16 @@
 import Link from "next/link";
-import { categories } from "@/lib/catalog";
+import type { Category, Settings } from "@/lib/catalog";
 import { categoryCopy, site } from "@/lib/site";
 
-export function SiteFooter() {
+export function SiteFooter({
+  categories,
+  settings = {},
+}: {
+  categories: Category[];
+  settings?: Settings;
+}) {
+  const whatsapp = settings.whatsappNumber || site.whatsapp;
+  const email = settings.email || site.email;
   return (
     <footer className="mt-16 border-t border-line bg-shell/60 md:mt-20">
       <div className="wrap py-14 text-center md:py-20 md:text-left">
@@ -17,7 +25,7 @@ export function SiteFooter() {
               {site.description}
             </p>
             <a
-              href={`https://wa.me/${site.whatsapp}`}
+              href={`https://wa.me/${whatsapp}`}
               target="_blank"
               rel="noreferrer"
               className="mt-7 inline-flex items-center gap-2 text-sm font-medium text-forest underline decoration-line decoration-1 underline-offset-4 transition-colors hover:decoration-clay"
@@ -74,11 +82,11 @@ export function SiteFooter() {
               </p>
               <p>{site.hours}</p>
               <p>
-                <a href={`mailto:${site.email}`} className="hover:text-forest">
-                  {site.email}
+                <a href={`mailto:${email}`} className="hover:text-forest">
+                  {email}
                 </a>
               </p>
-              <p>{site.whatsappDisplay}</p>
+              <p>+{whatsapp}</p>
             </div>
             <div className="mt-5 flex justify-center gap-2 md:justify-start">
               {site.socials.map((social) => (

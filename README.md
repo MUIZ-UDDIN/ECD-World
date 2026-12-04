@@ -1,140 +1,167 @@
-# ECD World — storefront rebuild
+# ECD World — storefront + admin
 
-A ground-up rebuild of [ecdworld.com](https://ecdworld.com) — a Pakistan-based maker of
-Montessori / early-childhood materials. The live site is a WooCommerce theme; this is a
-code-based storefront with a warmer, editorial design built around the actual catalogue.
+A rebuild of [ecdworld.com](https://ecdworld.com) — a Pakistan-based maker of Montessori /
+early-childhood materials. The live site is a WordPress + WooCommerce theme; this replaces it
+with a code-based storefront **and its own admin panel**, so the client can manage the
+catalogue without WordPress.
 
 ## Stack
 
-| Layer      | Choice                                            |
-| ---------- | ------------------------------------------------- |
-| Framework  | **Next.js 16.4** (App Router, Turbopack)          |
-| UI         | **React 19.3** + **TypeScript 5.9** (strict)      |
-| Styling    | **Tailwind CSS 4.3** — CSS-first `@theme` tokens  |
-| State      | **Zustand 5** + `persist` (localStorage)          |
-| Icons      | lucide-react                                      |
-| Images     | `next/image`, local WebP assets                   |
-| Fonts      | Fraunces (display) + Inter (text) via `next/font` |
-
-No backend, no database, no auth. Cart and wishlist live in the browser; orders are sent
-to the workshop over WhatsApp.
+| Layer      | Choice                                                    |
+| ---------- | --------------------------------------------------------- |
+| Framework  | **Next.js 16.4** (App Router, Turbopack, Server Actions)   |
+| UI         | **React 19.3** + **TypeScript 5.9** (strict)               |
+| Styling    | **Tailwind CSS 4.3** — CSS-first `@theme` tokens           |
+| Database   | **Prisma 6** — SQLite locally, Postgres for production     |
+| Auth       | bcrypt password hashes + signed `jose` JWT in an HttpOnly cookie |
+| State      | **Zustand 5** + `persist` (cart + wishlist, local)         |
+| Images     | `next/image`, sharp for upload → WebP                      |
 
 ## Quick start
 
 ```bash
 npm install
+
+# 1. create .env (see the table below)
+# 2. create the database and load the catalogue
+npm run db:push
+npm run db:seed
+
 npm run dev        # http://localhost:3000
-npm run build      # production build (statically renders 65 routes)
-npm start
 ```
+
+- Storefront: `http://localhost:3000`
+- Admin: `http://localhost:3000/admin`
+
+The seed creates one admin from `ADMIN_EMAIL` / `ADMIN_PASSWORD` and imports the 51 products
+from `src/data/catalog.json`.
+
+## Environment
+
+`.env` (local) and the host's environment in production. Never commit it.
+
+| Variable | Purpose |
+| --- | --- |
+| `DATABASE_URL` | `file:./dev.db` locally; a Postgres URL in production |
+| `SESSION_SECRET` | ≥32 chars, signs the admin session cookie |
+| `ADMIN_EMAIL` / `ADMIN_PASSWORD` | used only by `npm run db:seed` |
+| `WP_BASE_URL`, `WP_ADMIN_*` | optional, read-only inspection of the old WordPress site |
+
+Generate a secret: `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"`
+
+## Admin panel
+
+`/admin` → sign in with the seeded account. **Change the password in Settings before launch.**
+
+| Screen | What it does |
+| --- | --- |
+| Dashboard | Product/order counts, new orders, recent activity |
+| Products | Search, edit, add, delete; price or *price on request*; categories; image upload with cover/reorder |
+| Orders | Every checkout, filterable by status; detail view; status updates; WhatsApp the customer |
+| Settings | WhatsApp number, contact email, announcement bar, delivery threshold, password change |
+
+Saving a product revalidates the storefront immediately (`revalidatePath`), so edits appear
+without a redeploy.
+
+Auth is a single admin table, bcrypt hashes and a 7-day JWT cookie. `src/proxy.ts` (Next 16's
+middleware replacement) guards `/admin/*`; the upload route checks the session itself.
 
 ## Catalogue data
 
-```bash
-npm run fetch:catalog
-```
+Two sources, both seeded into the database:
 
-The script in `scripts/fetch-catalog.mjs`:
+1. `npm run fetch:catalog` — pulls the 51 products and images from the old WooCommerce Store
+   API into `src/data/catalog.json` + `public/products/`.
+2. `npm run db:seed` — imports that JSON into Prisma.
 
-1. Pulls all products from the public WooCommerce Store API
-   (`https://ecdworld.com/wp-json/wc/store/v1/products`).
-2. Decodes HTML entities and converts WordPress HTML into clean paragraphs.
-3. Normalises prices — **only 5 of 51 products have a price on the live site**, so the
-   rest are stored as `price: null` and rendered as *Price on request* rather than `₨ 0`.
-4. Downloads each product image, resizes to max 1400 px and re-encodes to WebP in
-   `public/products/` (66 files, ~0.6 MB total).
-5. Writes `src/data/catalog.json`.
+After seeding, the database is the source of truth; the storefront reads from it.
 
-Re-running it is safe — it replaces `public/products` and the JSON wholesale.
+**Price on request:** 46 of 51 products have no price. `price: null` renders as *Price on
+request* and adds the item to the quote path instead of showing `₨ 0`.
 
-## Ordering model
+## Ordering
 
-Two paths, deliberately:
-
-- **Priced pieces** (blocks/toys, ready to ship) → normal cart → checkout.
-- **Made-to-order pieces** (46 workshop items) → added to the same cart and flagged
-  *price on request*; the order message asks for a quote.
-
-Checkout validates name / phone / city / address, then builds a formatted WhatsApp
-message containing line items, subtotal, the count of quote items, delivery details and
-payment preference. There is **no payment gateway and no order record** — the order exists
-in the WhatsApp thread. That is intentional for v1 and matches how this kind of retailer
-actually sells.
-
-## Before launch
-
-Everything brand/contact related is in **`src/lib/site.ts`**:
-
-- `whatsapp` / `whatsappDisplay` — currently a placeholder `+92 300 000 0000`
-- `email` — placeholder `hello@ecdworld.com`
-- `address`, `hours`
-- `socials` — Instagram and most social links on the live site are placeholders too
-
-Also replace:
-
-- `metadataBase` in `src/app/layout.tsx` if the production domain differs.
-- The **Store / Product JSON-LD** uses `https://ecdworld.com`.
+- Priced pieces and made-to-order pieces share one cart.
+- Checkout validates the form, `POST /api/orders` stores the order (with a reference like
+  `ECD-2026-0001`), then opens WhatsApp with the same reference in the message.
+- Prices are recalculated server-side — the client never dictates totals.
+- Orders are visible in the admin with a status: `new → confirmed → packed → shipped →
+  delivered`, or `cancelled`.
 
 ## Structure
 
 ```
+prisma/
+  schema.prisma          models: AdminUser, Product, Category, ProductImage, Order, OrderItem, Setting
+  seed.mjs               admin + catalogue + settings
 src/
   app/
-    layout.tsx              fonts, metadata, header/footer, Store JSON-LD
-    page.tsx                home: hero collage, collections, featured, editorial band
-    shop/page.tsx           full catalogue + quick index
-    shop/[category]/        collection pages (SSG)
-    product/[slug]/         product detail (SSG, 51 pages)
-    cart/ wishlist/ checkout/
-    about/ contact/
-    sitemap.ts robots.ts not-found.tsx
-    globals.css             Tailwind theme tokens, base styles
-  components/               header, footer, cards, gallery, cart/checkout/wishlist views
+    layout.tsx           html/body, fonts, metadata
+    (store)/             storefront — own layout with header/footer
+      page.tsx           home
+      shop/, shop/[category]/, product/[slug]/
+      cart/, wishlist/, checkout/
+      about/, contact/
+    admin/
+      login/             public
+      (dashboard)/       guarded shell: dashboard, products, orders, settings
+    api/
+      orders/            POST — creates an order
+      admin/upload/      POST — session-guarded image upload
+    sitemap.ts robots.ts icon.svg not-found.tsx
+  components/            storefront + components/admin/*
   lib/
-    catalog.ts              typed catalogue access + price helpers
-    cart.ts                 line resolution and totals
-    whatsapp.ts             message builders + wa.me links
-    site.ts                 brand, contact, category copy  ← edit this first
-    nav.ts                  navigation model
-  store/use-store.ts        Zustand cart + wishlist (persisted)
-  data/catalog.json         generated — do not edit by hand
+    catalog.ts           types + pure helpers (client-safe)
+    catalog-db.ts        server-only Prisma queries
+    cart.ts              totals
+    auth.ts              sessions, hashing, requireAdmin
+    admin-actions.ts     server actions (login, product CRUD, orders, settings)
+    db.ts                Prisma singleton
+  proxy.ts               admin route guard
 ```
+
+## Deployment
+
+1. Create a Postgres database (Neon or Supabase free tier is fine).
+2. Set `DATABASE_URL`, `SESSION_SECRET`, `ADMIN_EMAIL`, `ADMIN_PASSWORD` in the host.
+3. Change `provider` in `prisma/schema.prisma` to `postgresql`, then run
+   `npx prisma db push` (or `migrate deploy` once you commit migrations) and `npm run db:seed`.
+4. Build command: `npm run build` (runs `prisma generate` first).
+
+**Image uploads:** they currently write to `public/uploads`, which only works on a server with
+a persistent disk. On Vercel, replace the storage call in
+`src/app/api/admin/upload/route.ts` with S3 / R2 / Vercel Blob. The rest of the upload flow
+stays the same.
 
 ## Design notes
 
-- **Warm-wood palette**: cream `#fbf8f3`, deep forest `#1b3a2c`, fired clay `#a9532f`.
-- **Typography-led layout** because the source imagery is 420–490 px. Product shots are
-  framed small inside generous whitespace rather than blown up full-bleed.
-- **Fully responsive** from 320 px up: 2-column product grid on phones, 3 at md, 4 at xl;
-  condensed toolbar with filters/sort on their own row on mobile; full-screen forest-green
-  mobile menu.
-- **Accessibility**: skip link, labelled form fields with inline errors, `aria-pressed` on
-  wishlist toggles, focus-visible rings, keyboard-operable search dialog (`⌘K` / `Ctrl+K`),
-  reduced-motion support.
+- Warm-wood palette: cream `#fbf8f3`, forest `#1b3a2c`, fired clay `#a9532f`.
+- Typography-led layout because the source photography is only 420–490 px.
+- Responsive from 320 px: 2-column grid on phones, condensed shop toolbar, full-screen green
+  mobile menu, stacked admin tables.
+- Accessibility: skip link, labelled fields with inline errors, `aria-pressed` toggles,
+  focus-visible rings, keyboard search (`⌘K`), reduced-motion support.
 
-## Accuracy warning (important)
+## Accuracy warning
 
 The **Blocks** and **Toys** collections are boxed retail sets (`Kids Home Toys`), not
-workshop-made pieces. The copy distinguishes "workshop-made apparatus" from a "small,
-carefully chosen set of blocks and toys", and product care details switch by category.
-Do not reintroduce blanket "100% solid wood / all handcrafted" claims — they would be
-false for those four products.
+workshop-made. Copy distinguishes "workshop-made apparatus" from curated boxed sets, and the
+product care section switches by category. Do not reintroduce blanket "100% solid wood / all
+handcrafted" claims.
 
 ## Verified
 
-- `npm run build` — 65 routes, all static except `/shop` (reads `?q=`).
-- Cart: add priced item, add quote item, quantity stepper, persistence across reload.
-- Checkout: validation blocks empty submits; valid submit produces the confirmation state
-  and opens `wa.me`.
-- Wishlist: toggle, move-to-cart, empty state.
-- Responsive checks at 390 px and 1440 px for home, shop, product, cart, checkout, about,
-  contact, 404.
+- `npm run build` — storefront pages statically generated, admin dynamic.
+- Admin: login, session guard, 51-row product list, edit + save with storefront revalidation,
+  image upload (sharp → WebP), order status update.
+- Checkout: creates `ECD-2026-0001`, recalcs the subtotal server-side, opens WhatsApp, and the
+  order appears in the admin.
+- Responsive audit: 15 routes × 320/390 px — zero horizontal overflow.
 
-## Possible next steps
+## Next steps
 
-1. Real contact details + higher-resolution photography (biggest visual win).
-2. Persist orders somewhere (email, Google Sheet, or a small DB) so nothing depends on the
-   customer actually pressing send in WhatsApp.
-3. Payment gateway (JazzCash / EasyPaisa / Stripe) if they want prepaid orders.
-4. Analytics + consent banner.
-5. A tiny CMS (Sanity/Payload) so the client can add products without a developer.
+1. Change the seeded admin password and set the real WhatsApp number / email.
+2. Move uploads to object storage and the database to Postgres.
+3. Higher-resolution product photography.
+4. Optional: email notification when an order is created.
+5. DNS cutover — point `ecdworld.com` at this app and retire WordPress.

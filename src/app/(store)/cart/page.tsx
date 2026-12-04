@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { CartView } from "@/components/cart-view";
+import { featuredProducts } from "@/lib/catalog";
+import { getProducts, getStoreProducts } from "@/lib/catalog-db";
 
 export const metadata: Metadata = {
   title: "Cart",
@@ -8,7 +10,10 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-export default function CartPage() {
+export default async function CartPage() {
+  const [catalog, products] = await Promise.all([getStoreProducts(), getProducts()]);
+  const suggestions = featuredProducts(products, 4);
+
   return (
     <>
       <div className="border-b border-line bg-cream">
@@ -21,7 +26,7 @@ export default function CartPage() {
           </p>
         </div>
       </div>
-      <CartView />
+      <CartView catalog={catalog} suggestions={suggestions} />
     </>
   );
 }

@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { WishlistView } from "@/components/wishlist-view";
+import { getStoreProducts } from "@/lib/catalog-db";
 
 export const metadata: Metadata = {
   title: "Wishlist",
@@ -8,7 +9,9 @@ export const metadata: Metadata = {
   robots: { index: false, follow: true },
 };
 
-export default function WishlistPage() {
+export default async function WishlistPage() {
+  const catalog = await getStoreProducts();
+
   return (
     <>
       <div className="border-b border-line bg-cream">
@@ -21,7 +24,7 @@ export default function WishlistPage() {
           </p>
         </div>
       </div>
-      <WishlistView />
+      <WishlistView catalog={catalog} />
     </>
   );
 }

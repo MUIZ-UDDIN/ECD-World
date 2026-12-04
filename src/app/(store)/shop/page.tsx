@@ -3,8 +3,11 @@ import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ShopBrowser } from "@/components/shop-browser";
-import { categories, pricedProducts, products } from "@/lib/catalog";
+import { getCategories, getPricedProducts, getProducts, getSettings } from "@/lib/catalog-db";
 import { categoryCopy, site } from "@/lib/site";
+import { whatsappLink } from "@/lib/whatsapp";
+
+export const revalidate = 60;
 
 export const metadata: Metadata = {
   title: "Shop all materials",
@@ -19,6 +22,12 @@ export default async function ShopPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const { q } = await searchParams;
+  const [products, categories, priced, settings] = await Promise.all([
+    getProducts(),
+    getCategories(),
+    getPricedProducts(),
+    getSettings(),
+  ]);
 
   return (
     <>
@@ -35,9 +44,8 @@ export default async function ShopPage({
                 <span className="text-clay italic">one shelf.</span>
               </h1>
               <p className="mt-4 max-w-xl text-[0.92rem] leading-relaxed text-muted">
-                {products.length} pieces, made and finished in our workshop.{" "}
-                {pricedProducts.length} are priced and ready to ship; the rest are made to
-                order and quoted per set.
+                {products.length} pieces, made and finished in our workshop. {priced.length}{" "}
+                are priced and ready to ship; the rest are made to order and quoted per set.
               </p>
             </div>
 
@@ -72,7 +80,7 @@ export default async function ShopPage({
       </div>
 
       <div className="wrap pt-2 pb-20 md:pb-28">
-        <ShopBrowser items={products} initialQuery={q ?? ""} />
+        <ShopBrowser items={products} categories={categories} initialQuery={q ?? ""} />
       </div>
 
       <div className="wrap pb-20">
@@ -82,7 +90,10 @@ export default async function ShopPage({
             We build custom classroom sets. Send a list or a drawing and we&apos;ll quote it.
           </p>
           <a
-            href={`https://wa.me/${site.whatsapp}`}
+            href={whatsappLink(
+              `Hello ${site.name}, I'd like to ask about a custom classroom set.`,
+              settings.whatsappNumber,
+            )}
             target="_blank"
             rel="noreferrer"
             className="mt-5 inline-flex rounded-full border border-forest/20 px-5 py-2.5 text-sm font-medium text-forest transition-colors hover:border-forest/40 hover:bg-cream"

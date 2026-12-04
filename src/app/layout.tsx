@@ -1,9 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Fraunces, Inter } from "next/font/google";
 import "./globals.css";
-import { AnnouncementBar } from "@/components/announcement-bar";
-import { SiteFooter } from "@/components/site-footer";
-import { SiteHeader } from "@/components/site-header";
 import { site } from "@/lib/site";
 
 const fraunces = Fraunces({
@@ -58,44 +55,10 @@ export const viewport: Viewport = {
   initialScale: 1,
 };
 
-const organisationSchema = {
-  "@context": "https://schema.org",
-  "@type": "Store",
-  name: site.name,
-  description: site.description,
-  url: "https://ecdworld.com",
-  email: site.email,
-  telephone: site.phoneDisplay,
-  address: {
-    "@type": "PostalAddress",
-    addressLocality: site.address.line1,
-    addressRegion: "Punjab",
-    addressCountry: "PK",
-  },
-  sameAs: site.socials.map((social) => social.href),
-};
-
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${fraunces.variable} ${inter.variable}`}>
-      <body className="flex min-h-dvh flex-col antialiased">
-        <a
-          href="#main"
-          className="sr-only focus:not-sr-only focus:fixed focus:top-4 focus:left-4 focus:z-200 focus:rounded-full focus:bg-forest focus:px-5 focus:py-2.5 focus:text-sm focus:text-cream"
-        >
-          Skip to content
-        </a>
-        <AnnouncementBar />
-        <SiteHeader />
-        <main id="main" className="flex-1">
-          {children}
-        </main>
-        <SiteFooter />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(organisationSchema) }}
-        />
-      </body>
+      <body className="min-h-dvh antialiased">{children}</body>
     </html>
   );
 }
