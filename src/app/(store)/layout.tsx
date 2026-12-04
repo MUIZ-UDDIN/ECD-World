@@ -3,6 +3,7 @@ import { SiteFooter } from "@/components/site-footer";
 import { SiteHeader } from "@/components/site-header";
 import { getCategories, getSettings, getStoreProducts } from "@/lib/catalog-db";
 import { site } from "@/lib/site";
+import { serializeJsonLd } from "@/lib/utils";
 
 // Render on demand: the build machine should never need the database.
 export const dynamic = "force-dynamic";
@@ -49,7 +50,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
       <SiteFooter categories={categories} settings={settings} />
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(organisationSchema) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(organisationSchema) }}
       />
     </div>
   );

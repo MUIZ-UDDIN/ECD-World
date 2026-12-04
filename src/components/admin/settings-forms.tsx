@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { Check, Loader2 } from "lucide-react";
+import { PasswordInput } from "@/components/password-input";
 import {
   changePasswordAction,
   saveSettingsAction,
@@ -120,12 +121,11 @@ export function PasswordForm() {
         <label htmlFor="current" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
           Current password
         </label>
-        <input
+        <PasswordInput
           id="current"
           name="current"
-          type="password"
           autoComplete="current-password"
-          className="w-full rounded-xl border border-line bg-white/80 px-3.5 py-2.5 text-[0.86rem] focus:border-forest focus:outline-none"
+          className="rounded-xl px-3.5 py-2.5 text-[0.86rem]"
         />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -133,24 +133,22 @@ export function PasswordForm() {
           <label htmlFor="next" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
             New password
           </label>
-          <input
+          <PasswordInput
             id="next"
             name="next"
-            type="password"
             autoComplete="new-password"
-            className="w-full rounded-xl border border-line bg-white/80 px-3.5 py-2.5 text-[0.86rem] focus:border-forest focus:outline-none"
+            className="rounded-xl px-3.5 py-2.5 text-[0.86rem]"
           />
         </div>
         <div>
           <label htmlFor="confirm" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
             Confirm
           </label>
-          <input
+          <PasswordInput
             id="confirm"
             name="confirm"
-            type="password"
             autoComplete="new-password"
-            className="w-full rounded-xl border border-line bg-white/80 px-3.5 py-2.5 text-[0.86rem] focus:border-forest focus:outline-none"
+            className="rounded-xl px-3.5 py-2.5 text-[0.86rem]"
           />
         </div>
       </div>

@@ -2,6 +2,7 @@
 
 import { useActionState } from "react";
 import { Loader2, Lock } from "lucide-react";
+import { PasswordInput } from "@/components/password-input";
 import { loginAction, type ActionState } from "@/lib/admin-actions";
 
 export function LoginForm({ next }: { next: string }) {
@@ -31,13 +32,11 @@ export function LoginForm({ next }: { next: string }) {
         <label htmlFor="password" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
           Password
         </label>
-        <input
+        <PasswordInput
           id="password"
           name="password"
-          type="password"
           autoComplete="current-password"
           required
-          className="w-full rounded-2xl border border-line bg-white/70 px-4 py-3 text-sm text-ink transition-colors focus:border-forest focus:ring-2 focus:ring-forest/10 focus:outline-none"
           placeholder="••••••••••"
         />
       </div>

@@ -8,6 +8,7 @@ import { ProductPurchase } from "@/components/product-purchase";
 import { relatedProducts } from "@/lib/catalog";
 import { getProductBySlug, getProducts, getSettings } from "@/lib/catalog-db";
 import { categoryCopy, site } from "@/lib/site";
+import { serializeJsonLd } from "@/lib/utils";
 
 type Params = { slug: string };
 
@@ -211,7 +212,7 @@ export default async function ProductPage({ params }: { params: Promise<Params> 
 
       <script
         type="application/ld+json"
-        dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
+        dangerouslySetInnerHTML={{ __html: serializeJsonLd(jsonLd) }}
       />
     </>
   );

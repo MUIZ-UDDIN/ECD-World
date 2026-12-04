@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 import {
@@ -11,6 +12,7 @@ import {
   verifyCredentials,
 } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { clientIp, rateLimit } from "@/lib/rate-limit";
 
 export type ActionState = { error?: string; success?: string } | null;
 
@@ -39,6 +41,14 @@ export async function loginAction(_prev: ActionState, formData: FormData): Promi
   const email = String(formData.get("email") ?? "").trim();
   const password = String(formData.get("password") ?? "");
   if (!email || !password) return { error: "Enter your email and password." };
+
+  const ip = clientIp(await headers());
+  const limit = rateLimit(`login:${ip}:${email.toLowerCase()}`, 6, 15 * 60 * 1000);
+  if (!limit.ok) {
+    return {
+      error: `Too many attempts. Try again in ${Math.ceil(limit.retryAfter / 60)} minutes.`,
+    };
+  }
 
   const user = await verifyCredentials(email, password);
   if (!user) return { error: "Those details don't match an admin account." };

@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
-import { mkdir } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import path from "node:path";
+import { put } from "@vercel/blob";
 import { NextResponse } from "next/server";
 import sharp from "sharp";
 import { getSessionUserId } from "@/lib/auth";
@@ -10,8 +11,8 @@ export const runtime = "nodejs";
 const MAX_BYTES = 12 * 1024 * 1024;
 
 /**
- * Local disk storage. On a serverless host this directory is ephemeral —
- * swap this for S3/R2/Vercel Blob before going live (see README).
+ * Uses Vercel Blob when BLOB_READ_WRITE_TOKEN is set (required on Vercel),
+ * otherwise writes to public/uploads for local development.
  */
 export async function POST(request: Request) {
   const userId = await getSessionUserId();
@@ -25,8 +26,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "No files received" }, { status: 400 });
   }
 
-  const dir = path.join(process.cwd(), "public", "uploads");
-  await mkdir(dir, { recursive: true });
+  const useBlob = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+  const localDir = path.join(process.cwd(), "public", "uploads");
+  if (!useBlob) await mkdir(localDir, { recursive: true });
 
   const urls: string[] = [];
   const errors: string[] = [];
@@ -40,15 +42,28 @@ export async function POST(request: Request) {
       errors.push(`${file.name}: over 12 MB`);
       continue;
     }
+
     try {
       const buffer = Buffer.from(await file.arrayBuffer());
-      const name = `${randomUUID()}.webp`;
-      await sharp(buffer)
+      const processed = await sharp(buffer)
         .rotate()
         .resize({ width: 1400, height: 1400, fit: "inside", withoutEnlargement: true })
         .webp({ quality: 86 })
-        .toFile(path.join(dir, name));
-      urls.push(`/uploads/${name}`);
+        .toBuffer();
+
+      const name = `${randomUUID()}.webp`;
+
+      if (useBlob) {
+        const blob = await put(`products/${name}`, processed, {
+          access: "public",
+          contentType: "image/webp",
+          addRandomSuffix: false,
+        });
+        urls.push(blob.url);
+      } else {
+        await writeFile(path.join(localDir, name), processed);
+        urls.push(`/uploads/${name}`);
+      }
     } catch (error) {
       errors.push(
         `${file.name}: ${error instanceof Error ? error.message : "could not be processed"}`,
@@ -63,5 +78,5 @@ export async function POST(request: Request) {
     );
   }
 
-  return NextResponse.json({ urls, errors });
+  return NextResponse.json({ urls, errors, storage: useBlob ? "blob" : "local" });
 }
