@@ -4,6 +4,38 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-04 — Vercel deployment (Neon Singapore)
+
+**Live.** https://ecd-world.vercel.app — build green, admin login works, 51 products.
+
+**What broke, in order.**
+1. Build failed: `The table main.Product does not exist` — SQLite is gitignored and Vercel has no
+   disk. Added a `prebuild` env check with actionable messages.
+2. Build failed again: `SESSION_SECRET` missing in Vercel — the preflight named it.
+3. Build failed again: `P2024` connection pool timeout. Root cause: **Vercel builds in `iad1`
+   (Virginia)`** while Neon is in **`sin1` (Singapore)**. Prerendering 76 pages opened pools per
+   worker and every query hit the 10 s timeout.
+
+**Fix.** The build no longer touches the database:
+- storefront routes are `force-dynamic`; `generateStaticParams` removed
+- `vercel.json` pins functions to `sin1` so runtime queries are local to Neon
+- Prisma pool: `pgbouncer=true`, `connection_limit=5`, `pool_timeout=60` (Neon pooled endpoint)
+- React `cache()` dedupes layout+page queries per request
+- `/api/health` returns sanitised connectivity + counts
+
+**Verified on production.** `/api/health` → `ok, 213 ms, 51 products`; `/admin` → login →
+dashboard; 51 rows; orders page loads. First request after idle is ~4 s (Neon free tier cold
+start), then milliseconds.
+
+**Gotcha.** A stale `ecd_admin` cookie signed with an older secret caused a redirect loop
+(proxy verified the JWT, the page disagreed). The proxy now only checks cookie presence;
+`requireAdmin()` does the real verification.
+
+**Open.** Change the seeded admin password, real WhatsApp/email, uploads to object storage,
+custom domain cutover.
+
+---
+
 ## 2026-12-04 — Custom admin panel, replacing WordPress
 
 **Decision.** The old WP install has 51 products, **2 orders ever**, 8 plugins and WooCommerce

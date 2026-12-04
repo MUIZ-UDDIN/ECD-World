@@ -134,6 +134,11 @@ src/
 4. Build command is `npm run build` (runs `prisma generate` first).
 5. `vercel.json` pins serverless functions to `sin1` so they sit next to the database.
 
+**Why the storefront renders on demand:** Vercel builds in `iad1` (Virginia) while the database
+is in Singapore. Prerendering 76 pages from that distance exhausted the connection pool and
+failed the build (`P2024`). Storefront routes are therefore `force-dynamic` — the build never
+touches the database, and requests are served by functions in `sin1`, next to Neon.
+
 **Preview deployments:** if Neon's "database branch per deployment" is enabled, each preview
 gets an empty branch and will fail the build. Either disable it in the integration, or add
 `prisma db push` to the preview build.
@@ -161,8 +166,9 @@ handcrafted" claims.
 
 ## Verified
 
-- `npm run build` — storefront pages statically generated, admin dynamic.
-- Admin: login, session guard, 51-row product list, edit + save with storefront revalidation,
+- Production: `https://ecd-world.vercel.app` — build green, `/admin` login works,
+  51 products load, `/api/health` reports `database: connected`.
+- Admin: login, session guard, product list, edit + save with storefront revalidation,
   image upload (sharp → WebP), order status update.
 - Checkout: creates `ECD-2026-0001`, recalcs the subtotal server-side, opens WhatsApp, and the
   order appears in the admin.
