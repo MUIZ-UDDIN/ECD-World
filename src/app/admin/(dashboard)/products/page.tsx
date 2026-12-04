@@ -5,37 +5,57 @@ import { ProductRowMenu } from "@/components/admin/product-row-menu";
 import { AdminPageHeader, Card, EmptyState } from "@/components/admin/ui";
 import { formatPrice } from "@/lib/catalog";
 import { prisma } from "@/lib/db";
+import { cn } from "@/lib/utils";
+
+const PAGE_SIZE = 20;
 
 export default async function AdminProductsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; saved?: string; deleted?: string }>;
+  searchParams: Promise<{ q?: string; saved?: string; deleted?: string; page?: string }>;
 }) {
-  const { q = "", saved, deleted } = await searchParams;
+  const { q = "", saved, deleted, page: pageParam } = await searchParams;
+  const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
 
-  const products = await prisma.product.findMany({
-    where: q
-      ? {
-          OR: [
-            { name: { contains: q } },
-            { sku: { contains: q } },
-            { slug: { contains: q } },
-          ],
-        }
-      : undefined,
-    orderBy: { updatedAt: "desc" },
-    include: {
-      images: { orderBy: { position: "asc" }, take: 1 },
-      categories: { select: { name: true, slug: true } },
-    },
-  });
+  const where = q
+    ? {
+        OR: [
+          { name: { contains: q } },
+          { sku: { contains: q } },
+          { slug: { contains: q } },
+        ],
+      }
+    : undefined;
+
+  const [total, products] = await Promise.all([
+    prisma.product.count({ where }),
+    prisma.product.findMany({
+      where,
+      orderBy: { updatedAt: "desc" },
+      skip: (page - 1) * PAGE_SIZE,
+      take: PAGE_SIZE,
+      include: {
+        images: { orderBy: { position: "asc" }, take: 1 },
+        categories: { select: { name: true, slug: true } },
+      },
+    }),
+  ]);
+
+  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE));
+  const pageHref = (target: number) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (target > 1) params.set("page", String(target));
+    const query = params.toString();
+    return `/admin/products${query ? `?${query}` : ""}`;
+  };
 
   return (
     <>
       <AdminPageHeader
         eyebrow="Catalogue"
         title="Products"
-        description={`${products.length} ${products.length === 1 ? "product" : "products"}${q ? ` matching “${q}”` : ""}.`}
+        description={`${total} ${total === 1 ? "product" : "products"}${q ? ` matching “${q}”` : ""}.`}
         action={
           <Link
             href="/admin/products/new"
@@ -186,6 +206,58 @@ export default async function AdminProductsPage({
             </tbody>
           </table>
         </Card>
+      )}
+
+      {pageCount > 1 && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-[0.75rem] text-muted">
+            Showing {(page - 1) * PAGE_SIZE + 1}–{Math.min(page * PAGE_SIZE, total)} of {total}
+          </p>
+
+          <div className="flex items-center gap-1">
+            <Link
+              href={pageHref(Math.max(1, page - 1))}
+              aria-disabled={page <= 1}
+              className={cn(
+                "rounded-full border border-line px-3 py-1.5 text-[0.76rem]",
+                page <= 1
+                  ? "pointer-events-none opacity-40"
+                  : "text-forest transition-colors hover:bg-shell",
+              )}
+            >
+              Previous
+            </Link>
+
+            {Array.from({ length: pageCount }, (_, index) => index + 1).map((number) => (
+              <Link
+                key={number}
+                href={pageHref(number)}
+                aria-current={number === page ? "page" : undefined}
+                className={cn(
+                  "flex size-8 items-center justify-center rounded-full text-[0.76rem] transition-colors",
+                  number === page
+                    ? "bg-forest text-cream"
+                    : "text-forest hover:bg-shell",
+                )}
+              >
+                {number}
+              </Link>
+            ))}
+
+            <Link
+              href={pageHref(Math.min(pageCount, page + 1))}
+              aria-disabled={page >= pageCount}
+              className={cn(
+                "rounded-full border border-line px-3 py-1.5 text-[0.76rem]",
+                page >= pageCount
+                  ? "pointer-events-none opacity-40"
+                  : "text-forest transition-colors hover:bg-shell",
+              )}
+            >
+              Next
+            </Link>
+          </div>
+        </div>
       )}
     </>
   );

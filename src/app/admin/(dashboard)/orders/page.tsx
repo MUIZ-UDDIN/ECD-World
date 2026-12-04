@@ -1,8 +1,8 @@
-import Link from "next/link";
+import { OrderRowMenu } from "@/components/admin/order-row-menu";
+import { OrdersFilter } from "@/components/admin/orders-filter";
 import { AdminPageHeader, Card, EmptyState, StatusPill } from "@/components/admin/ui";
 import { formatPrice } from "@/lib/catalog";
 import { prisma } from "@/lib/db";
-import { cn } from "@/lib/utils";
 
 const STATUSES = ["all", "new", "confirmed", "packed", "shipped", "delivered", "cancelled"];
 
@@ -32,28 +32,8 @@ export default async function AdminOrdersPage({
         eyebrow="Operations"
         title="Orders"
         description="Every checkout sent from the storefront."
+        action={<OrdersFilter active={active} counts={counts} total={total} />}
       />
-
-      <div className="no-scrollbar mb-4 flex gap-1.5 overflow-x-auto">
-        {STATUSES.map((item) => {
-          const count = item === "all" ? total : (counts[item] ?? 0);
-          return (
-            <Link
-              key={item}
-              href={item === "all" ? "/admin/orders" : `/admin/orders?status=${item}`}
-              className={cn(
-                "flex shrink-0 items-center gap-1.5 rounded-full border px-3.5 py-1.5 text-[0.76rem] font-medium capitalize transition-colors",
-                active === item
-                  ? "border-forest bg-forest text-cream"
-                  : "border-line bg-white/70 text-forest hover:border-forest/30",
-              )}
-            >
-              {item}
-              <span className="text-[0.66rem] opacity-60">{count}</span>
-            </Link>
-          );
-        })}
-      </div>
 
       {orders.length === 0 ? (
         <EmptyState
@@ -61,60 +41,70 @@ export default async function AdminOrdersPage({
           description="When a customer completes checkout, the order lands in this list with a WhatsApp reference."
         />
       ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-left text-[0.82rem]">
-              <thead className="border-b border-line bg-shell/40 text-[0.64rem] tracking-[0.14em] text-muted uppercase">
-                <tr>
-                  <th className="px-4 py-2.5 font-semibold">Reference</th>
-                  <th className="px-4 py-2.5 font-semibold">Customer</th>
-                  <th className="px-4 py-2.5 font-semibold">Items</th>
-                  <th className="px-4 py-2.5 font-semibold">Total</th>
-                  <th className="px-4 py-2.5 font-semibold">Status</th>
-                  <th className="px-4 py-2.5" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {orders.map((order) => (
-                  <tr key={order.id} className="transition-colors hover:bg-shell/30">
-                    <td className="px-4 py-3">
-                      <p className="font-medium text-ink">{order.reference}</p>
-                      <p className="text-[0.7rem] text-muted">
-                        {order.createdAt.toLocaleDateString("en-PK", {
-                          day: "numeric",
-                          month: "short",
-                          year: "numeric",
-                        })}
-                      </p>
-                    </td>
-                    <td className="px-4 py-3">
-                      <p className="text-ink">{order.customerName}</p>
-                      <p className="text-[0.7rem] text-muted">{order.city}</p>
-                    </td>
-                    <td className="px-4 py-3 text-muted">{order.items.length}</td>
-                    <td className="px-4 py-3">
-                      {order.subtotal === 0 && order.quoteCount > 0 ? (
-                        <span className="text-clay">Quote</span>
-                      ) : (
-                        <span className="text-forest">{formatPrice(order.subtotal)}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-3">
+        <Card>
+          <table className="w-full text-left text-[0.82rem]">
+            <thead className="border-b border-line bg-shell/40 text-[0.64rem] tracking-[0.14em] text-muted uppercase">
+              <tr>
+                <th className="px-4 py-2.5 font-semibold">Reference</th>
+                <th className="hidden px-4 py-2.5 font-semibold md:table-cell">Customer</th>
+                <th className="hidden px-4 py-2.5 font-semibold lg:table-cell">Items</th>
+                <th className="hidden px-4 py-2.5 text-right font-semibold sm:table-cell">Total</th>
+                <th className="hidden px-4 py-2.5 font-semibold sm:table-cell">Status</th>
+                <th className="w-10 px-2 py-2.5" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {orders.map((order) => (
+                <tr key={order.id} className="transition-colors hover:bg-shell/30">
+                  <td className="px-4 py-3">
+                    <p className="font-medium text-ink">{order.reference}</p>
+                    <p className="text-[0.7rem] text-muted">
+                      {order.createdAt.toLocaleDateString("en-PK", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                      })}
+                    </p>
+
+                    <p className="mt-0.5 text-[0.72rem] text-muted md:hidden">
+                      {order.customerName} ·{" "}
+                      {order.subtotal === 0 && order.quoteCount > 0
+                        ? "Quote"
+                        : formatPrice(order.subtotal)}
+                    </p>
+                    <div className="mt-1.5 sm:hidden">
                       <StatusPill status={order.status} />
-                    </td>
-                    <td className="px-4 py-3 text-right">
-                      <Link
-                        href={`/admin/orders/${order.id}`}
-                        className="rounded-full border border-line px-3 py-1.5 text-[0.74rem] text-forest transition-colors hover:border-forest/40 hover:bg-shell"
-                      >
-                        Open
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                    </div>
+                  </td>
+
+                  <td className="hidden px-4 py-3 md:table-cell">
+                    <p className="text-ink">{order.customerName}</p>
+                    <p className="text-[0.7rem] text-muted">{order.city}</p>
+                  </td>
+
+                  <td className="hidden px-4 py-3 text-muted lg:table-cell">
+                    {order.items.length}
+                  </td>
+
+                  <td className="hidden px-4 py-3 text-right whitespace-nowrap sm:table-cell">
+                    {order.subtotal === 0 && order.quoteCount > 0 ? (
+                      <span className="text-clay">Quote</span>
+                    ) : (
+                      <span className="text-forest">{formatPrice(order.subtotal)}</span>
+                    )}
+                  </td>
+
+                  <td className="hidden px-4 py-3 sm:table-cell">
+                    <StatusPill status={order.status} />
+                  </td>
+
+                  <td className="px-2 py-3 text-right">
+                    <OrderRowMenu id={order.id} phone={order.phone} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </Card>
       )}
     </>

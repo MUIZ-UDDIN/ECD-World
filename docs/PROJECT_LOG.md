@@ -4,6 +4,19 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-04 — Mobile polish, pagination, order filters
+
+- Admin mobile dropdown now animates (opacity + scale, 200 ms ease-out) like the storefront menu,
+  and gained a "View site" link.
+- Products list paginated at 20 per page with prev/next and page numbers (`?page=2`).
+- Orders page: the scrolling status pills became a filter dropdown with counts; the table no
+  longer scrolls sideways (columns collapse on mobile) and each row has a 3-dot menu
+  (Open order / Message customer).
+- Storefront hero collage: on phones the caption sat **on top of** the product photo and wrapped
+  to two lines. Captions now sit below the image on mobile; the floating label stays on desktop.
+
+---
+
 ## 2026-12-04 — Admin UX fixes, branding, security pass
 
 **Client feedback addressed.**

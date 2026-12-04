@@ -392,17 +392,27 @@ function HeroTile({
   return (
     <Link
       href={`/product/${product.slug}`}
-      className={`group relative block overflow-hidden rounded-3xl border border-line bg-white ${className ?? ""}`}
+      className="group relative flex flex-col overflow-hidden rounded-3xl border border-line bg-white"
     >
-      <Image
-        src={product.images[0]}
-        alt={product.name}
-        fill
-        priority={priority}
-        sizes="(max-width: 1024px) 45vw, 26vw"
-        className="object-contain p-4 transition-transform duration-700 ease-out group-hover:scale-105 sm:p-6"
-      />
-      <div className="absolute inset-x-3 bottom-3 flex items-end justify-between gap-2 transition-opacity duration-300">
+      <div className={`relative w-full ${className ?? ""}`}>
+        <Image
+          src={product.images[0]}
+          alt={product.name}
+          fill
+          priority={priority}
+          sizes="(max-width: 1024px) 45vw, 26vw"
+          className="object-contain p-4 transition-transform duration-700 ease-out group-hover:scale-105 sm:p-6"
+        />
+      </div>
+
+      {/* Mobile: label below the image, never covering it */}
+      <div className="border-t border-line/60 px-3 py-2 sm:hidden">
+        <p className="text-[0.72rem] leading-tight font-medium text-forest">{item.label}</p>
+        <p className="mt-0.5 text-[0.55rem] tracking-[0.12em] text-muted uppercase">{item.meta}</p>
+      </div>
+
+      {/* Desktop: floating label over the image */}
+      <div className="absolute inset-x-3 bottom-3 hidden sm:block">
         <div className="rounded-2xl border border-line/70 bg-cream/90 px-3 py-2 backdrop-blur-sm">
           <p className="text-[0.72rem] leading-none font-medium text-forest">{item.label}</p>
           <p className="mt-1 text-[0.58rem] tracking-[0.12em] text-muted uppercase">{item.meta}</p>

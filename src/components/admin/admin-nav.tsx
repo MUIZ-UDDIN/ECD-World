@@ -95,8 +95,15 @@ export function AdminMobileMenu() {
         {open ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
       </button>
 
-      {open && (
-        <div className="absolute top-11 right-0 z-50 w-60 overflow-hidden rounded-2xl border border-cream/15 bg-forest shadow-deep">
+      <div
+        aria-hidden={!open}
+        className={cn(
+          "absolute top-11 right-0 z-50 w-60 origin-top-right overflow-hidden rounded-2xl border border-cream/15 bg-forest shadow-deep transition-all duration-200 ease-out",
+          open
+            ? "pointer-events-auto visible scale-100 opacity-100"
+            : "pointer-events-none invisible scale-95 opacity-0",
+        )}
+      >
           <nav className="flex flex-col p-2">
             {items.map((item) => (
               <Link
@@ -121,6 +128,15 @@ export function AdminMobileMenu() {
             ))}
           </nav>
 
+          <Link
+            href="/"
+            target="_blank"
+            onClick={() => setOpen(false)}
+            className="flex items-center gap-2.5 border-t border-cream/10 px-5 py-2.5 text-[0.84rem] text-cream/70 transition-colors hover:bg-cream/8 hover:text-cream"
+          >
+            View site ↗
+          </Link>
+
           <form action={logoutAction} className="border-t border-cream/10 p-2">
             <button
               type="submit"
@@ -131,7 +147,6 @@ export function AdminMobileMenu() {
             </button>
           </form>
         </div>
-      )}
     </div>
   );
 }
