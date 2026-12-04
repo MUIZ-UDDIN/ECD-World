@@ -1,3 +1,4 @@
+import Image from "next/image";
 import Link from "next/link";
 import type { Category, Settings } from "@/lib/catalog";
 import { categoryCopy, site } from "@/lib/site";
@@ -11,11 +12,19 @@ export function SiteFooter({
 }) {
   const whatsapp = settings.whatsappNumber || site.whatsapp;
   const email = settings.email || site.email;
+  const phone = settings.phone || site.phoneDisplay;
   return (
     <footer className="mt-16 border-t border-line bg-shell/60 md:mt-20">
       <div className="wrap py-14 text-center md:py-20 md:text-left">
         <div className="grid gap-12 md:grid-cols-12">
           <div className="md:col-span-5">
+            <Image
+              src="/brand/logo-256.png"
+              alt="ECD World"
+              width={56}
+              height={56}
+              className="mx-auto mb-5 size-14 rounded-full object-cover ring-1 ring-line md:mx-0"
+            />
             <p className="font-display text-3xl leading-[1.1] tracking-[-0.02em] text-forest">
               Made slowly,
               <br />
@@ -86,7 +95,7 @@ export function SiteFooter({
                   {email}
                 </a>
               </p>
-              <p>+{whatsapp}</p>
+              <p>{phone}</p>
             </div>
             <div className="mt-5 flex justify-center gap-2 md:justify-start">
               {site.socials.map((social) => (

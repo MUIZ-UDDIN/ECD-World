@@ -272,31 +272,6 @@ export function ProductForm({
               </label>
             ))}
           </div>
-
-          {state?.error && (
-            <p role="alert" className="mt-3 rounded-lg bg-blush/50 px-3 py-2 text-[0.74rem] text-clay">
-              {state.error}
-            </p>
-          )}
-
-          <button
-            type="submit"
-            disabled={pending || uploading}
-            className="mt-4 flex w-full items-center justify-center gap-2 rounded-full bg-forest px-5 py-3 text-[0.82rem] font-medium text-cream transition-colors hover:bg-pine disabled:opacity-60"
-          >
-            {pending && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
-            {product?.id ? "Save changes" : "Create product"}
-          </button>
-
-          {product?.slug && (
-            <Link
-              href={`/product/${product.slug}`}
-              target="_blank"
-              className="mt-2 block text-center text-[0.74rem] text-muted hover:text-forest"
-            >
-              View on site ↗
-            </Link>
-          )}
         </div>
 
         <div className="rounded-2xl border border-line bg-white/70 p-5">
@@ -434,6 +409,53 @@ export function ProductForm({
             </button>
           </div>
         )}
+      </div>
+
+      <div className="rounded-2xl border border-line bg-white/70 p-4 sm:p-5 lg:col-span-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-[0.82rem] font-medium text-forest">
+              {product?.id ? "Save your changes" : "Create the product"}
+            </p>
+            <p className="text-[0.72rem] text-muted">
+              Everything above is included — pricing, collections and images.
+            </p>
+            {state?.error && (
+              <p
+                role="alert"
+                className="mt-2 rounded-lg bg-blush/50 px-3 py-2 text-[0.74rem] text-clay"
+              >
+                {state.error}
+              </p>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2">
+            <Link
+              href="/admin/products"
+              className="rounded-full border border-line px-4 py-2.5 text-[0.8rem] text-forest transition-colors hover:bg-shell"
+            >
+              Cancel
+            </Link>
+            {product?.slug && (
+              <Link
+                href={`/product/${product.slug}`}
+                target="_blank"
+                className="rounded-full border border-line px-4 py-2.5 text-[0.8rem] text-forest transition-colors hover:bg-shell"
+              >
+                View
+              </Link>
+            )}
+            <button
+              type="submit"
+              disabled={pending || uploading}
+              className="flex items-center gap-2 rounded-full bg-forest px-6 py-2.5 text-[0.82rem] font-medium text-cream transition-colors hover:bg-pine disabled:opacity-60"
+            >
+              {pending && <Loader2 className="size-3.5 animate-spin" aria-hidden />}
+              {product?.id ? "Save changes" : "Create product"}
+            </button>
+          </div>
+        </div>
       </div>
     </form>
   );

@@ -22,7 +22,8 @@ const CATEGORY_COPY = {
 
 const SETTINGS = {
   whatsappNumber: "923000000000",
-  email: "hello@ecdworld.com",
+  email: "eesa.wali@gmail.com",
+  phone: "01792088814",
   announcement: "Free delivery on orders over ₨ 15,000 · Shipped nationwide",
   freeDeliveryThreshold: "15000",
 };

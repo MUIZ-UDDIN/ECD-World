@@ -173,7 +173,7 @@ export async function updateOrderStatusAction(formData: FormData) {
 
 export async function saveSettingsAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   await requireAdmin();
-  const keys = ["whatsappNumber", "email", "announcement", "freeDeliveryThreshold"];
+  const keys = ["whatsappNumber", "email", "phone", "announcement", "freeDeliveryThreshold"];
   for (const key of keys) {
     const value = String(formData.get(key) ?? "").trim();
     await prisma.setting.upsert({

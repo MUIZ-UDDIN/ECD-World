@@ -1,5 +1,6 @@
 "use client";
 
+import Image from "next/image";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -90,8 +91,16 @@ export function SiteHeader({
               <Menu className="size-5" aria-hidden />
             </button>
 
-            <Link href="/" className="group" aria-label={`${site.name} home`}>
-              <Wordmark className="transition-opacity group-hover:opacity-80" />
+            <Link href="/" className="group flex items-center gap-2" aria-label={`${site.name} home`}>
+              <Image
+                src="/brand/logo-256.png"
+                alt=""
+                width={40}
+                height={40}
+                priority
+                className="size-8 rounded-full object-cover ring-1 ring-line sm:size-9"
+              />
+              <Wordmark className="hidden transition-opacity group-hover:opacity-80 sm:inline-flex" />
             </Link>
           </div>
 

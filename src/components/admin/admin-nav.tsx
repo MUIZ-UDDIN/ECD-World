@@ -2,7 +2,17 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Package, Settings, ShoppingBag } from "lucide-react";
+import { useEffect, useState } from "react";
+import {
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  Package,
+  Settings,
+  ShoppingBag,
+  X,
+} from "lucide-react";
+import { logoutAction } from "@/lib/admin-actions";
 import { cn } from "@/lib/utils";
 
 const items = [
@@ -12,44 +22,33 @@ const items = [
   { href: "/admin/settings", label: "Settings", icon: Settings, exact: false },
 ];
 
-export function AdminNav({
-  variant = "sidebar",
-  pendingOrders = 0,
-}: {
-  variant?: "sidebar" | "bar";
-  pendingOrders?: number;
-}) {
+function usePendingCount() {
   const pathname = usePathname();
+  const [count, setCount] = useState(0);
 
-  const isActive = (href: string, exact: boolean) =>
-    exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/admin/pending-count", { cache: "no-store" })
+      .then((response) => (response.ok ? response.json() : { count: 0 }))
+      .then((data) => {
+        if (!cancelled) setCount(typeof data.count === "number" ? data.count : 0);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [pathname]);
 
-  if (variant === "bar") {
-    return (
-      <nav className="flex gap-1 overflow-x-auto px-4 py-2 lg:hidden">
-        {items.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={cn(
-              "flex shrink-0 items-center gap-1.5 rounded-full px-3 py-1.5 text-[0.78rem] font-medium transition-colors",
-              isActive(item.href, item.exact)
-                ? "bg-forest text-cream"
-                : "text-muted hover:bg-shell hover:text-forest",
-            )}
-          >
-            <item.icon className="size-3.5" aria-hidden />
-            {item.label}
-            {item.href === "/admin/orders" && pendingOrders > 0 && (
-              <span className="rounded-full bg-clay px-1.5 text-[0.6rem] text-cream">
-                {pendingOrders}
-              </span>
-            )}
-          </Link>
-        ))}
-      </nav>
-    );
-  }
+  return count;
+}
+
+function activeFor(pathname: string, href: string, exact: boolean) {
+  return exact ? pathname === href : pathname === href || pathname.startsWith(`${href}/`);
+}
+
+export function AdminNav() {
+  const pathname = usePathname();
+  const pending = usePendingCount();
 
   return (
     <nav className="flex flex-col gap-1 p-3">
@@ -59,20 +58,80 @@ export function AdminNav({
           href={item.href}
           className={cn(
             "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[0.84rem] font-medium transition-colors",
-            isActive(item.href, item.exact)
+            activeFor(pathname, item.href, item.exact)
               ? "bg-cream/12 text-cream"
               : "text-cream/60 hover:bg-cream/8 hover:text-cream",
           )}
         >
           <item.icon className="size-4" aria-hidden />
           {item.label}
-          {item.href === "/admin/orders" && pendingOrders > 0 && (
+          {item.href === "/admin/orders" && pending > 0 && (
             <span className="ml-auto rounded-full bg-clay px-1.5 py-0.5 text-[0.62rem] font-semibold text-cream">
-              {pendingOrders}
+              {pending}
             </span>
           )}
         </Link>
       ))}
     </nav>
+  );
+}
+
+export function AdminMobileMenu() {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  const pending = usePendingCount();
+
+  useEffect(() => setOpen(false), [pathname]);
+
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        aria-expanded={open}
+        aria-label={open ? "Close menu" : "Open menu"}
+        className="rounded-full p-2 text-cream/80 transition-colors hover:bg-cream/10 hover:text-cream"
+      >
+        {open ? <X className="size-5" aria-hidden /> : <Menu className="size-5" aria-hidden />}
+      </button>
+
+      {open && (
+        <div className="absolute top-11 right-0 z-50 w-60 overflow-hidden rounded-2xl border border-cream/15 bg-forest shadow-deep">
+          <nav className="flex flex-col p-2">
+            {items.map((item) => (
+              <Link
+                key={item.href}
+                href={item.href}
+                onClick={() => setOpen(false)}
+                className={cn(
+                  "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[0.84rem] font-medium transition-colors",
+                  activeFor(pathname, item.href, item.exact)
+                    ? "bg-cream/12 text-cream"
+                    : "text-cream/70 hover:bg-cream/8 hover:text-cream",
+                )}
+              >
+                <item.icon className="size-4" aria-hidden />
+                {item.label}
+                {item.href === "/admin/orders" && pending > 0 && (
+                  <span className="ml-auto rounded-full bg-clay px-1.5 py-0.5 text-[0.62rem] font-semibold text-cream">
+                    {pending}
+                  </span>
+                )}
+              </Link>
+            ))}
+          </nav>
+
+          <form action={logoutAction} className="border-t border-cream/10 p-2">
+            <button
+              type="submit"
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[0.84rem] text-cream/70 transition-colors hover:bg-cream/8 hover:text-cream"
+            >
+              <LogOut className="size-4" aria-hidden />
+              Sign out
+            </button>
+          </form>
+        </div>
+      )}
+    </div>
   );
 }

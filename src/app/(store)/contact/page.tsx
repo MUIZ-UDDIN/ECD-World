@@ -1,9 +1,8 @@
 import type { Metadata } from "next";
-import { Clock, Mail, MapPin, MessageCircle } from "lucide-react";
+import { Clock, Mail, MapPin, Phone } from "lucide-react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
 import { ContactForm } from "@/components/contact-form";
 import { site } from "@/lib/site";
-import { whatsappLink } from "@/lib/whatsapp";
 
 export const metadata: Metadata = {
   title: "Contact",
@@ -61,23 +60,21 @@ export default function ContactPage() {
         <div className="lg:col-span-5">
           <div className="space-y-3">
             <a
-              href={whatsappLink(`Hello ${site.name}, I'd like to ask about an order.`)}
-              target="_blank"
-              rel="noreferrer"
+              href={`tel:${site.phoneDisplay.replace(/\s/g, "")}`}
               className="group flex items-start gap-4 rounded-3xl border border-line bg-white/50 p-5 transition-colors hover:border-forest/25 hover:bg-white"
             >
               <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-forest text-cream">
-                <MessageCircle className="size-4.5" aria-hidden />
+                <Phone className="size-4.5" aria-hidden />
               </span>
               <span>
                 <span className="block text-[0.66rem] tracking-[0.16em] text-muted uppercase">
-                  WhatsApp
+                  Phone
                 </span>
                 <span className="mt-1 block text-sm font-medium text-forest">
-                  {site.whatsappDisplay}
+                  {site.phoneDisplay}
                 </span>
                 <span className="mt-0.5 block text-[0.75rem] text-muted">
-                  Fastest — usually answered within the hour.
+                  Mon–Sat, 10am – 7pm PKT.
                 </span>
               </span>
             </a>

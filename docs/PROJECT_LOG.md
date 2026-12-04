@@ -4,6 +4,40 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-04 — Admin UX fixes, branding, security pass
+
+**Client feedback addressed.**
+- Orders badge showed a stale count (layout is not re-rendered on navigation). It now comes from
+  `/api/admin/pending-count`, fetched by a client hook on every route change.
+- Mobile admin nav was a horizontal scroller; replaced with a dropdown menu (matches the
+  storefront mobile menu).
+- Product form: the save button moved out of the sidebar to a full-width bar at the very end, so
+  pricing/collections/images are not skipped.
+- Products table no longer scrolls sideways. Category hides below `lg`, status below `sm`, and
+  each row has a 3-dot menu (Edit / View / Delete).
+
+**Branding from the old WordPress site.**
+- Logo pulled from `cropped-Asset-1@2x.png` → `public/brand/logo-256.png` (emblem, used in header,
+  footer, admin sidebar) and `src/app/icon.png` (favicon).
+- Real contact details read from WP settings: **eesa.wali@gmail.com**, **01792088814**. Added a
+  `phone` setting, shown in the footer and contact page. WhatsApp number is still a placeholder
+  (the published number is likely a landline, not WhatsApp).
+
+**Security pass.**
+- Show/hide eye on every password field.
+- Login throttled (6 / 15 min per email+IP), order API throttled (10 / 10 min per IP).
+- Security headers: CSP, HSTS, X-Frame-Options, nosniff, Referrer-Policy, Permissions-Policy,
+  COOP.
+- JSON-LD `<`, `>`, `&` escaped.
+- Uploads: Vercel Blob when `BLOB_READ_WRITE_TOKEN` exists, local disk otherwise.
+- Verified: 401 upload without session, 422 invalid orders, rate limit blocks the 7th attempt,
+  order created + visible in admin, product created with image + deleted.
+
+**Note.** `npm audit` flags 4 high in the Prisma CLI (build-time `effect` ReDoS). Fix requires
+Prisma 7, which changes the datasource API — deferred.
+
+---
+
 ## 2026-12-04 — Vercel deployment (Neon Singapore)
 
 **Live.** https://ecd-world.vercel.app — build green, admin login works, 51 products.

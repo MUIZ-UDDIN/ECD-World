@@ -67,6 +67,19 @@ export function SettingsForm({ settings }: { settings: Record<string, string> })
       </div>
 
       <div>
+        <label htmlFor="phone" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
+          Phone (shown on the site)
+        </label>
+        <input
+          id="phone"
+          name="phone"
+          defaultValue={settings.phone ?? ""}
+          placeholder="0179 2088814"
+          className="w-full rounded-xl border border-line bg-white/80 px-3.5 py-2.5 text-[0.86rem] focus:border-forest focus:outline-none"
+        />
+      </div>
+
+      <div>
         <label htmlFor="announcement" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
           Announcement bar
         </label>
@@ -125,7 +138,6 @@ export function PasswordForm() {
           id="current"
           name="current"
           autoComplete="current-password"
-          className="rounded-xl px-3.5 py-2.5 text-[0.86rem]"
         />
       </div>
       <div className="grid gap-4 sm:grid-cols-2">
@@ -137,7 +149,6 @@ export function PasswordForm() {
             id="next"
             name="next"
             autoComplete="new-password"
-            className="rounded-xl px-3.5 py-2.5 text-[0.86rem]"
           />
         </div>
         <div>
@@ -148,7 +159,6 @@ export function PasswordForm() {
             id="confirm"
             name="confirm"
             autoComplete="new-password"
-            className="rounded-xl px-3.5 py-2.5 text-[0.86rem]"
           />
         </div>
       </div>

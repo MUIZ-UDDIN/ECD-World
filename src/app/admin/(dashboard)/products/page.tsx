@@ -1,6 +1,7 @@
 import Image from "next/image";
 import Link from "next/link";
 import { Search } from "lucide-react";
+import { ProductRowMenu } from "@/components/admin/product-row-menu";
 import { AdminPageHeader, Card, EmptyState } from "@/components/admin/ui";
 import { formatPrice } from "@/lib/catalog";
 import { prisma } from "@/lib/db";
@@ -97,89 +98,93 @@ export default async function AdminProductsPage({
           }
         />
       ) : (
-        <Card className="overflow-hidden">
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[720px] text-left text-[0.82rem]">
-              <thead className="border-b border-line bg-shell/40 text-[0.64rem] tracking-[0.14em] text-muted uppercase">
-                <tr>
-                  <th className="px-4 py-2.5 font-semibold">Product</th>
-                  <th className="px-4 py-2.5 font-semibold">Category</th>
-                  <th className="px-4 py-2.5 font-semibold">Price</th>
-                  <th className="px-4 py-2.5 font-semibold">Status</th>
-                  <th className="px-4 py-2.5" />
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-line">
-                {products.map((product) => (
-                  <tr key={product.id} className="transition-colors hover:bg-shell/30">
-                    <td className="px-4 py-2.5">
-                      <div className="flex items-center gap-3">
-                        <div className="relative size-10 shrink-0 overflow-hidden rounded-lg border border-line bg-white">
-                          {product.images[0] ? (
-                            <Image
-                              src={product.images[0].url}
-                              alt=""
-                              fill
-                              sizes="40px"
-                              className="object-contain p-0.5"
-                            />
-                          ) : null}
-                        </div>
-                        <div className="min-w-0">
-                          <p className="truncate font-medium text-ink">{product.name}</p>
-                          <p className="truncate text-[0.7rem] text-muted">
-                            {product.sku ? `${product.sku} · ` : ""}
-                            {product.slug}
-                          </p>
-                        </div>
+        <Card>
+          <table className="w-full table-fixed text-left text-[0.82rem] sm:table-auto">
+            <thead className="border-b border-line bg-shell/40 text-[0.64rem] tracking-[0.14em] text-muted uppercase">
+              <tr>
+                <th className="px-4 py-2.5 font-semibold">Product</th>
+                <th className="hidden px-4 py-2.5 font-semibold lg:table-cell">Category</th>
+                <th className="hidden px-4 py-2.5 font-semibold sm:table-cell">Price</th>
+                <th className="hidden px-4 py-2.5 font-semibold sm:table-cell">Status</th>
+                <th className="w-10 px-2 py-2.5" />
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-line">
+              {products.map((product) => (
+                <tr key={product.id} className="transition-colors hover:bg-shell/30">
+                  <td className="px-4 py-2.5">
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="relative size-10 shrink-0 overflow-hidden rounded-lg border border-line bg-white">
+                        {product.images[0] ? (
+                          <Image
+                            src={product.images[0].url}
+                            alt=""
+                            fill
+                            sizes="40px"
+                            className="object-contain p-0.5"
+                          />
+                        ) : null}
                       </div>
-                    </td>
-                    <td className="px-4 py-2.5 text-muted">
-                      {product.categories.map((category) => category.name).join(", ") || "—"}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      {product.price === null ? (
-                        <span className="text-clay">On request</span>
-                      ) : (
-                        <span className="text-forest">{formatPrice(product.price)}</span>
-                      )}
-                    </td>
-                    <td className="px-4 py-2.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span
-                          className={
-                            product.published
-                              ? "rounded-full border border-moss/30 bg-moss/10 px-2 py-0.5 text-[0.64rem] text-pine"
-                              : "rounded-full border border-line bg-shell px-2 py-0.5 text-[0.64rem] text-muted"
-                          }
-                        >
-                          {product.published ? "Published" : "Draft"}
-                        </span>
-                        {!product.inStock && (
-                          <span className="rounded-full border border-clay/25 bg-blush/40 px-2 py-0.5 text-[0.64rem] text-clay">
-                            Out of stock
-                          </span>
-                        )}
-                        {product.featured && (
-                          <span className="rounded-full border border-line bg-white px-2 py-0.5 text-[0.64rem] text-muted">
-                            Featured
-                          </span>
-                        )}
+                      <div className="min-w-0">
+                        <p className="truncate font-medium text-ink">{product.name}</p>
+                        <p className="truncate text-[0.7rem] text-muted">
+                          {product.sku ? `${product.sku} · ` : ""}
+                          {product.slug}
+                        </p>
+                        <p className="mt-0.5 text-[0.72rem] sm:hidden">
+                          {product.price === null ? (
+                            <span className="text-clay">On request</span>
+                          ) : (
+                            <span className="text-forest">{formatPrice(product.price)}</span>
+                          )}
+                        </p>
                       </div>
-                    </td>
-                    <td className="px-4 py-2.5 text-right">
-                      <Link
-                        href={`/admin/products/${product.id}`}
-                        className="rounded-full border border-line px-3 py-1.5 text-[0.74rem] text-forest transition-colors hover:border-forest/40 hover:bg-shell"
+                    </div>
+                  </td>
+
+                  <td className="hidden px-4 py-2.5 text-muted lg:table-cell">
+                    {product.categories.map((category) => category.name).join(", ") || "—"}
+                  </td>
+
+                  <td className="hidden px-3 py-2.5 whitespace-nowrap sm:table-cell sm:px-4">
+                    {product.price === null ? (
+                      <span className="text-clay">On request</span>
+                    ) : (
+                      <span className="text-forest">{formatPrice(product.price)}</span>
+                    )}
+                  </td>
+
+                  <td className="hidden px-4 py-2.5 sm:table-cell">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <span
+                        className={
+                          product.published
+                            ? "rounded-full border border-moss/30 bg-moss/10 px-2 py-0.5 text-[0.64rem] text-pine"
+                            : "rounded-full border border-line bg-shell px-2 py-0.5 text-[0.64rem] text-muted"
+                        }
                       >
-                        Edit
-                      </Link>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                        {product.published ? "Published" : "Draft"}
+                      </span>
+                      {!product.inStock && (
+                        <span className="rounded-full border border-clay/25 bg-blush/40 px-2 py-0.5 text-[0.64rem] text-clay">
+                          Out of stock
+                        </span>
+                      )}
+                      {product.featured && (
+                        <span className="hidden rounded-full border border-line bg-white px-2 py-0.5 text-[0.64rem] text-muted md:inline-flex">
+                          Featured
+                        </span>
+                      )}
+                    </div>
+                  </td>
+
+                  <td className="px-2 py-2.5 text-right">
+                    <ProductRowMenu id={product.id} slug={product.slug} />
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
         </Card>
       )}
     </>

@@ -11,9 +11,8 @@ export const site = {
   // TODO: replace with the client's real WhatsApp number (international format, no +)
   whatsapp: "923000000000",
   whatsappDisplay: "+92 300 000 0000",
-  // TODO: replace with the client's real email
-  email: "hello@ecdworld.com",
-  phoneDisplay: "+92 300 000 0000",
+  email: "eesa.wali@gmail.com",
+  phoneDisplay: "0179 2088814",
   address: {
     line1: "Lahore",
     line2: "Punjab, Pakistan",
