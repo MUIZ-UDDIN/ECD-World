@@ -20,6 +20,7 @@ export type Product = {
   onSale: boolean;
   currency: string;
   inStock: boolean;
+  stock: number | null;
   featured: boolean;
   published: boolean;
   categories: ProductCategory[];

@@ -15,6 +15,7 @@ type ProductRow = {
   regularPrice: number | null;
   onSale: boolean;
   inStock: boolean;
+  stock: number | null;
   featured: boolean;
   published: boolean;
   primaryCategory: string | null;
@@ -38,6 +39,7 @@ function mapProduct(row: ProductRow): Product {
     onSale: row.onSale,
     currency: "PKR",
     inStock: row.inStock,
+    stock: row.stock,
     featured: row.featured,
     published: row.published,
     categories: row.categories,

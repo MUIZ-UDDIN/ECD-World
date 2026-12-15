@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@theme {
+  --color-cream: #fbf8f3;
+  --color-shell: #f4ede2;
+  --color-sand: #e7dccb;
+  --color-taupe: #cdbfa9;
+  --color-forest: #1b3a2c;
+  --color-pine: #2e5643;
+  --color-moss: #5c7a63;
+  --color-sage: #a8b8a4;
+  --color-clay: #a9532f;
+  --color-ember: #d97742;
+  --color-blush: #e9d3c4;
+  --color-ink: #191713;
+  --color-muted: #6f675c;
+  --color-line: #e2d8c8;
+  --font-display: Georgia, "Times New Roman", serif;
+  --font-sans: "Segoe UI", system-ui, -apple-system, sans-serif;
+  --shadow-lift: 0 1px 2px rgb(27 58 44 / 0.04), 0 12px 32px -12px rgb(27 58 44 / 0.18);
+}
+
+@layer base {
+  * {
+    border-color: var(--color-line);
+  }
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+  body {
+    margin: 0;
+    background: var(--color-cream);
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    overflow: hidden;
+  }
+  ::selection {
+    background: var(--color-forest);
+    color: var(--color-cream);
+  }
+  button {
+    cursor: pointer;
+  }
+  input[type="number"]::-webkit-inner-spin-button {
+    opacity: 0.4;
+  }
+}
+
+/* slim scrollbars */
+*::-webkit-scrollbar {
+  width: 9px;
+  height: 9px;
+}
+*::-webkit-scrollbar-thumb {
+  background: #d8ccba;
+  border-radius: 999px;
+  border: 2px solid transparent;
+  background-clip: content-box;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}

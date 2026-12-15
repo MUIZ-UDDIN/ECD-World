@@ -5,7 +5,6 @@
  * Run: node --env-file=.env prisma/seed.mjs
  */
 import { PrismaClient } from "@prisma/client";
-import bcrypt from "bcryptjs";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
 
@@ -29,20 +28,6 @@ const SETTINGS = {
 };
 
 async function main() {
-  const email = process.env.ADMIN_EMAIL;
-  const password = process.env.ADMIN_PASSWORD;
-  if (!email || !password) {
-    throw new Error("ADMIN_EMAIL and ADMIN_PASSWORD must be set (see .env)");
-  }
-
-  const passwordHash = await bcrypt.hash(password, 12);
-  await prisma.adminUser.upsert({
-    where: { email },
-    update: { passwordHash },
-    create: { email, passwordHash, name: "Administrator" },
-  });
-  console.log(`admin: ${email}`);
-
   for (const [key, value] of Object.entries(SETTINGS)) {
     await prisma.setting.upsert({ where: { key }, update: {}, create: { key, value } });
   }

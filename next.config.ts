@@ -24,10 +24,7 @@ const contentSecurityPolicy = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  serverExternalPackages: ["sharp", "@prisma/client", "bcryptjs"],
-  images: {
-    remotePatterns: [{ protocol: "https", hostname: "*.public.blob.vercel-storage.com" }],
-  },
+  serverExternalPackages: ["sharp", "@prisma/client"],
   experimental: {
     // Static generation runs in worker processes; each opens its own Postgres
     // pool. One worker keeps the build inside Neon's connection budget.

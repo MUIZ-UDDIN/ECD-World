@@ -4,6 +4,41 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-15 — Desktop Product Manager (Electron) + website sync
+
+**Decision.** Client wants an installable Windows app for product management + a simple
+sales/profit dashboard. The app is offline-first (local SQLite) and syncs with the website;
+the website's `/admin` was removed.
+
+**Website.**
+- Prisma: `Product.costPrice`, `Product.stock`, new `UploadedImage` (photos stored in Postgres,
+  served by `/api/images/[id]` — no Blob dependency). `AdminUser` removed.
+- `POST/GET /api/sync` (Bearer `SYNC_KEY`): push products/deletions/order statuses, pull products,
+  categories, orders changed since last pull. `/api/sync/upload` → sharp WebP → Postgres.
+- Orders: rejects out-of-stock (409) and decrements tracked stock; storefront shows Out of stock.
+- Removed `/admin`, admin API, auth, proxy, bcryptjs, jose, @vercel/blob.
+- `preflight` now needs only `DATABASE_URL`.
+
+**Desktop (`desktop/`).**
+- Electron 45 + React 19 + Vite 8 + Tailwind 4 + **node:sqlite** (Electron 45 ships Node 24, so no
+  native module / node-gyp needed). electron-builder NSIS → 118 MB installer.
+- Screens: Dashboard (revenue, profit, active orders, stock alerts, 14-day chart, top products),
+  Products (search, pagination, edit/add/delete, stock toggle, cost, images upload), Orders
+  (status filter, detail, status update → syncs back), Settings (URL, key, test, sync, backup).
+- Sync engine in main process: dirty flags + pending deletes/statuses, 60s auto-sync + launch +
+  manual; `SYNC_KEY` can be embedded at build time as the default.
+- Verified with Playwright Electron e2e against local website: connect, sync 51 products, edit
+  cost/stock → website updated, out-of-stock → storefront shows Out of stock, order created on
+  website → appears in desktop → status change → website updated. Packaged app launches.
+
+**Gotchas.** npm blocked Electron/better-sqlite3 postinstall scripts; better-sqlite3 rebuild
+needed Electron headers and timed out → switched to `node:sqlite`. Root tsconfig had to exclude
+`desktop` so `next build` doesn't typecheck it.
+
+**Open.** Add `SYNC_KEY` to Vercel env + redeploy; installer is unsigned; Cloudflare DNS cutover.
+
+---
+
 ## 2026-12-04 — Mobile polish, pagination, order filters
 
 - Admin mobile dropdown now animates (opacity + scale, 200 ms ease-out) like the storefront menu,

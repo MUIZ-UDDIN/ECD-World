@@ -68,9 +68,26 @@ export async function POST(request: Request) {
 
   const products = await prisma.product.findMany({
     where: { slug: { in: items.map((item) => item.slug) } },
-    select: { id: true, slug: true, name: true, price: true },
+    select: { id: true, slug: true, name: true, price: true, stock: true, inStock: true },
   });
   const bySlug = new Map(products.map((product) => [product.slug, product]));
+
+  // Refuse orders for pieces that are out of stock (stock managed from the desktop app).
+  const unavailable = items.filter((item) => {
+    const product = bySlug.get(item.slug);
+    if (!product) return false;
+    if (!product.inStock) return true;
+    return product.stock !== null && product.stock < item.quantity;
+  });
+  if (unavailable.length > 0) {
+    const names = unavailable
+      .map((item) => bySlug.get(item.slug)?.name ?? item.slug)
+      .join(", ");
+    return NextResponse.json(
+      { error: `Out of stock: ${names}. Please remove or reduce the quantity.` },
+      { status: 409 },
+    );
+  }
 
   const lines = items.flatMap((item) => {
     const product = bySlug.get(item.slug);
@@ -120,6 +137,17 @@ export async function POST(request: Request) {
     },
     select: { id: true, reference: true, subtotal: true, quoteCount: true },
   });
+
+  // Decrement tracked stock so the desktop app pulls the new level.
+  for (const line of lines) {
+    const product = bySlug.get(line.productSlug);
+    if (!product || product.stock === null) continue;
+    const next = Math.max(0, product.stock - line.quantity);
+    await prisma.product.update({
+      where: { id: product.id },
+      data: { stock: next, inStock: next > 0 },
+    });
+  }
 
   return NextResponse.json(order, { status: 201 });
 }

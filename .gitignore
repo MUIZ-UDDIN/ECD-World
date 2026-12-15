@@ -31,3 +31,9 @@ prisma/*.db-journal
 # scratch screenshots in the repo root
 /*.png
 /*.jpg
+
+# desktop app build output
+desktop/node_modules
+desktop/out
+desktop/release
+desktop/.vite

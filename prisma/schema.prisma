@@ -12,15 +12,6 @@ datasource db {
   directUrl = env("DATABASE_URL_UNPOOLED")
 }
 
-model AdminUser {
-  id           String   @id @default(cuid())
-  email        String   @unique
-  passwordHash String
-  name         String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
-}
-
 model Category {
   id       String    @id @default(cuid())
   slug     String    @unique
@@ -40,6 +31,10 @@ model Product {
   description      String         @default("")
   /// Whole rupees. null = "Price on request" (made to order).
   price            Int?
+  /// What the workshop pays to make/buy the piece. Used for profit reporting.
+  costPrice        Int?
+  /// Physical units on hand. null = stock not tracked (made to order).
+  stock            Int?
   regularPrice     Int?
   onSale           Boolean        @default(false)
   inStock          Boolean        @default(true)
@@ -107,4 +102,12 @@ model OrderItem {
 model Setting {
   key   String @id
   value String
+}
+
+/// Product photos uploaded from the desktop app, served by /api/images/[id].
+model UploadedImage {
+  id        String   @id @default(cuid())
+  data      Bytes
+  mime      String   @default("image/webp")
+  createdAt DateTime @default(now())
 }

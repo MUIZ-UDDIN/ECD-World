@@ -52,6 +52,11 @@ export function ProductCard({ product, priority, className, sizes }: ProductCard
                 Sale
               </span>
             )}
+            {!product.inStock && (
+              <span className="rounded-full bg-forest px-2.5 py-1 text-[0.6rem] font-semibold tracking-[0.12em] text-cream uppercase">
+                Out of stock
+              </span>
+            )}
             {quote && (
               <span className="rounded-full border border-line/70 bg-cream/90 px-2.5 py-1 text-[0.6rem] font-medium tracking-[0.1em] whitespace-nowrap text-muted uppercase backdrop-blur-sm">
                 On request
@@ -62,7 +67,9 @@ export function ProductCard({ product, priority, className, sizes }: ProductCard
         </div>
 
         <div className="absolute right-3 bottom-3 z-10 translate-y-1 opacity-100 transition-all duration-300 md:translate-y-3 md:opacity-0 md:group-hover:translate-y-0 md:group-hover:opacity-100">
-          <AddToCartButton slug={product.slug} variant="icon" quote={quote} />
+          {product.inStock && (
+            <AddToCartButton slug={product.slug} variant="icon" quote={quote} />
+          )}
         </div>
       </div>
 

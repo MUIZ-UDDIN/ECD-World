@@ -11,6 +11,7 @@ import { productEnquiryMessage, whatsappLink } from "@/lib/whatsapp";
 export function ProductPurchase({ product, whatsapp }: { product: Product; whatsapp?: string }) {
   const [quantity, setQuantity] = useState(1);
   const quote = product.price === null;
+  const outOfStock = !product.inStock;
   const lineTotal = product.price === null ? null : product.price * quantity;
 
   return (
@@ -48,17 +49,24 @@ export function ProductPurchase({ product, whatsapp }: { product: Product; whats
         ) : null}
       </div>
 
-      <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
-        <QuantityStepper value={quantity} onChange={setQuantity} className="h-12 shrink-0 justify-between px-1" />
-        <AddToCartButton
-          slug={product.slug}
-          quantity={quantity}
-          quote={quote}
-          className="h-12 flex-1"
-        >
-          {quote ? "Add to quote request" : "Add to cart"}
-        </AddToCartButton>
-      </div>
+      {outOfStock ? (
+        <div className="mt-6 rounded-2xl border border-clay/25 bg-blush/30 px-4 py-3.5 text-[0.82rem] leading-relaxed text-clay">
+          <span className="font-medium">Out of stock.</span> Message us on WhatsApp and
+          we&apos;ll let you know as soon as it is back.
+        </div>
+      ) : (
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+          <QuantityStepper value={quantity} onChange={setQuantity} className="h-12 shrink-0 justify-between px-1" />
+          <AddToCartButton
+            slug={product.slug}
+            quantity={quantity}
+            quote={quote}
+            className="h-12 flex-1"
+          >
+            {quote ? "Add to quote request" : "Add to cart"}
+          </AddToCartButton>
+        </div>
+      )}
 
       <div className="mt-3 flex flex-col gap-3 sm:flex-row">
         <WishlistButton slug={product.slug} variant="inline" className="h-12 flex-1" />
