@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowDown, ArrowUp, ImagePlus, Link2, Star, Trash2, Upload, X } from "lucide-react";
 import type { Category, LocalProduct, ProductInput } from "../../../shared/types";
-import { Button, Card, Checkbox, Field, Input, Modal, Select, Spinner, Textarea } from "./ui";
-import { imageUrl, slugify } from "../lib/format";
+import { Button, Card, Checkbox, Field, Input, Modal, Spinner, Textarea } from "./ui";
+import { cn, imageUrl, slugify } from "../lib/format";
 
 type FormState = {
   name: string;
@@ -86,6 +86,7 @@ export function ProductModal({
   product,
   categories,
   serverUrl,
+  showCost,
   onClose,
   onSaved,
 }: {
@@ -93,6 +94,8 @@ export function ProductModal({
   product: LocalProduct | null;
   categories: Category[];
   serverUrl: string;
+  /** The product manager does not see cost prices. */
+  showCost: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
 }) {
@@ -175,7 +178,7 @@ export function ProductModal({
         shortDescription: form.shortDescription.trim(),
         description: form.description.trim(),
         price: toNumberOrNull(form.price),
-        costPrice: toNumberOrNull(form.costPrice),
+        costPrice: showCost ? toNumberOrNull(form.costPrice) : null,
         regularPrice: toNumberOrNull(form.regularPrice),
         stock: form.trackStock ? (toNumberOrNull(form.stock) ?? 0) : null,
         onSale: form.onSale,
@@ -268,7 +271,7 @@ export function ProductModal({
             />
           </Field>
 
-          <div className="grid grid-cols-3 gap-4">
+          <div className={cn("grid gap-4", showCost ? "grid-cols-3" : "grid-cols-2")}>
             <Field label="Price (PKR)" hint="Leave empty for “Price on request”.">
               <Input
                 inputMode="numeric"
@@ -277,14 +280,16 @@ export function ProductModal({
                 placeholder="Empty = on request"
               />
             </Field>
-            <Field label="Cost price (PKR)" hint="Used to calculate profit.">
-              <Input
-                inputMode="numeric"
-                value={form.costPrice}
-                onChange={(event) => patch({ costPrice: event.target.value })}
-                placeholder="What it costs you"
-              />
-            </Field>
+            {showCost && (
+              <Field label="Cost price (PKR)" hint="Used to calculate profit.">
+                <Input
+                  inputMode="numeric"
+                  value={form.costPrice}
+                  onChange={(event) => patch({ costPrice: event.target.value })}
+                  placeholder="What it costs you"
+                />
+              </Field>
+            )}
             <Field label="Compare-at price">
               <Input
                 inputMode="numeric"

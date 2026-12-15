@@ -4,6 +4,14 @@ import type { EcdApi, SyncResult } from "../shared/types";
 const api: EcdApi = {
   info: () => ipcRenderer.invoke("app:info"),
 
+  auth: {
+    status: () => ipcRenderer.invoke("auth:status"),
+    setup: (args) => ipcRenderer.invoke("auth:setup", args),
+    login: (args) => ipcRenderer.invoke("auth:login", args),
+    logout: () => ipcRenderer.invoke("auth:logout"),
+    changePins: (args) => ipcRenderer.invoke("auth:change-pins", args),
+  },
+
   settings: {
     get: () => ipcRenderer.invoke("settings:get"),
     set: (patch) => ipcRenderer.invoke("settings:set", patch),

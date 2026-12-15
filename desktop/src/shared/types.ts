@@ -109,8 +109,28 @@ export type ProductsPage = {
   pageSize: number;
 };
 
+export type Role = "owner" | "manager";
+
+export type AuthStatus = {
+  setupComplete: boolean;
+  role: Role | null;
+};
+
+export type AuthResult = {
+  ok: boolean;
+  error?: string;
+  role?: Role;
+};
+
 export type EcdApi = {
   info: () => Promise<{ version: string; dbPath: string; dataDir: string }>;
+  auth: {
+    status: () => Promise<AuthStatus>;
+    setup: (args: { ownerPin: string; managerPin: string }) => Promise<AuthResult>;
+    login: (args: { role: Role; pin: string }) => Promise<AuthResult>;
+    logout: () => Promise<void>;
+    changePins: (args: { ownerPin?: string; managerPin?: string }) => Promise<AuthResult>;
+  };
   settings: {
     get: () => Promise<Settings>;
     set: (patch: Partial<Pick<Settings, "serverUrl" | "syncKey" | "autoSync">>) => Promise<Settings>;

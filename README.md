@@ -53,6 +53,24 @@ Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 1.0.
 | **Orders** | Pulled from the website; filter by status, search, open detail, change status (syncs back), WhatsApp the customer |
 | **Settings** | Website URL, sync key (with show/hide), auto-sync, test connection, sync now, data folder, export backup |
 
+### Roles & access
+
+The app is split into two roles, each with its own PIN, set on first launch (4–8 digits, stored
+hashed with scrypt on the PC, asked again every launch; 5 wrong attempts locks for a minute).
+
+| | Owner | Product manager |
+| --- | --- | --- |
+| Dashboard (revenue, profit, stock alerts) | ✅ | — |
+| Orders (view, update status) | ✅ | — |
+| Stock (read-only list, cost prices) | ✅ | — |
+| Products add / edit / delete / stock toggle / images | — (read-only) | ✅ |
+| Settings, sync key, PINs, backup | ✅ | — |
+
+The split is enforced in the Electron **main process**, not just hidden in the UI: the manager
+session's calls to dashboard, orders and settings are rejected, the sync key is masked, and cost
+prices are stripped from the manager's product data (the existing cost is preserved when the
+manager saves). The owner's Stock page has no edit controls.
+
 ### Offline-first sync
 
 - Products, categories and orders are stored in `%APPDATA%/ecd-world-manager/ecdworld.db` (SQLite).
@@ -145,6 +163,10 @@ desktop/
 - Desktop (Electron e2e via Playwright): connect to server, sync 51 products, edit Pink Tower
   cost/stock → website updated, toggle out of stock → storefront shows *Out of stock*, create an
   order on the website → appears in desktop Orders, change status → website order updated.
+- Role split (Electron e2e): first-run PIN setup → wrong PIN rejected → owner sees Dashboard,
+  Orders, Stock (read-only, no add/edit/switch), Settings (PIN card); manager sees Products only,
+  no cost column/cost field, dashboard/orders/settings IPC calls blocked and sync key not leaked,
+  manager stock edit synced while cost price 1200 stayed intact; sign-out returns to login.
 - Packaged `win-unpacked` app launches cleanly.
 
 ## Open items

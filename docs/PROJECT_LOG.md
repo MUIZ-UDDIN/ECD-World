@@ -4,6 +4,20 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-16 — Desktop app: separate Owner and Product Manager roles
+
+- First launch asks for two PINs (owner + product manager), stored as scrypt hashes in the local
+  SQLite; asked on every launch; 5 wrong attempts → 1 minute lockout.
+- **Owner** nav: Dashboard, Orders, Stock (read-only), Settings (+ change PINs). No product editing.
+- **Product manager** nav: Products only. No cost column, no cost field, no dashboard/orders/
+  settings; sync key masked; cost price preserved on save.
+- Enforced in the Electron main process (`guard()` on every IPC handler) — not just UI hiding.
+  Verified via e2e: manager's `dashboard`, `orders` calls rejected, `settings.get` returns no
+  syncKey, cost stayed 1200 after manager edit.
+- Installer rebuilt with the role system.
+
+---
+
 ## 2026-12-15 — Desktop Product Manager (Electron) + website sync
 
 **Decision.** Client wants an installable Windows app for product management + a simple

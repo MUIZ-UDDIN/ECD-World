@@ -1,5 +1,6 @@
 import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
 import path from "node:path";
+import { setPin, setupComplete, validPin, verifyPin } from "./auth";
 import {
   dashboardStats,
   deleteProduct,
@@ -17,11 +18,16 @@ import {
   updateSettings,
 } from "./db";
 import { runSync, testConnection, uploadImage } from "./sync";
-import type { OrderStatus, ProductInput, SyncResult } from "../shared/types";
+import type { OrderStatus, ProductInput, Role, SyncResult } from "../shared/types";
 
 let mainWindow: BrowserWindow | null = null;
 let syncTimer: NodeJS.Timeout | null = null;
 let syncing = false;
+
+// In-memory session: cleared on every launch and on sign-out.
+let currentRole: Role | null = null;
+let failedAttempts = 0;
+let lockedUntil = 0;
 
 const isDev = !app.isPackaged;
 
@@ -29,6 +35,17 @@ function notify(channel: string, payload: unknown) {
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send(channel, payload);
   }
+}
+
+function guard(allowed: Role[]) {
+  if (!currentRole || !allowed.includes(currentRole)) {
+    throw new Error("Not authorised for this action.");
+  }
+}
+
+/** Manager never sees cost prices; the existing value is preserved on save. */
+function stripCost<T extends { costPrice: number | null }>(product: T): T {
+  return currentRole === "manager" ? { ...product, costPrice: null } : product;
 }
 
 async function performSync(): Promise<SyncResult> {
@@ -94,42 +111,161 @@ function createWindow() {
 }
 
 function registerIpc() {
+  /* ------------------------------------------------------------------ app --- */
+
   ipcMain.handle("app:info", () => ({
     version: app.getVersion(),
     dbPath: getDbPath(),
     dataDir: app.getPath("userData"),
   }));
 
-  ipcMain.handle("settings:get", () => getSettings());
+  /* ----------------------------------------------------------------- auth --- */
+
+  ipcMain.handle("auth:status", () => ({ setupComplete: setupComplete(), role: currentRole }));
+
+  ipcMain.handle("auth:setup", (_event, args: { ownerPin?: string; managerPin?: string }) => {
+    if (setupComplete()) return { ok: false, error: "Access is already set up." };
+    const ownerPin = String(args?.ownerPin ?? "");
+    const managerPin = String(args?.managerPin ?? "");
+    if (!validPin(ownerPin) || !validPin(managerPin)) {
+      return { ok: false, error: "PINs must be 4 to 8 digits." };
+    }
+    if (ownerPin === managerPin) {
+      return { ok: false, error: "Use a different PIN for each role." };
+    }
+    setPin("owner", ownerPin);
+    setPin("manager", managerPin);
+    return { ok: true };
+  });
+
+  ipcMain.handle("auth:login", (_event, args: { role?: Role; pin?: string }) => {
+    const role: Role = args?.role === "owner" ? "owner" : "manager";
+    const pin = String(args?.pin ?? "");
+    if (Date.now() < lockedUntil) {
+      return {
+        ok: false,
+        error: `Too many attempts. Try again in ${Math.ceil((lockedUntil - Date.now()) / 1000)}s.`,
+      };
+    }
+    if (!verifyPin(role, pin)) {
+      failedAttempts += 1;
+      if (failedAttempts >= 5) {
+        failedAttempts = 0;
+        lockedUntil = Date.now() + 60_000;
+        return { ok: false, error: "Too many attempts. Locked for 1 minute." };
+      }
+      return { ok: false, error: "Incorrect PIN." };
+    }
+    failedAttempts = 0;
+    currentRole = role;
+    return { ok: true, role };
+  });
+
+  ipcMain.handle("auth:logout", () => {
+    currentRole = null;
+  });
+
+  ipcMain.handle("auth:change-pins", (_event, args: { ownerPin?: string; managerPin?: string }) => {
+    if (currentRole !== "owner") return { ok: false, error: "Only the owner can change PINs." };
+    const ownerPin = args?.ownerPin ? String(args.ownerPin) : "";
+    const managerPin = args?.managerPin ? String(args.managerPin) : "";
+    if (!ownerPin && !managerPin) return { ok: false, error: "Enter a new PIN first." };
+    if (ownerPin && !validPin(ownerPin)) return { ok: false, error: "Owner PIN must be 4 to 8 digits." };
+    if (managerPin && !validPin(managerPin)) return { ok: false, error: "Manager PIN must be 4 to 8 digits." };
+    if (ownerPin) setPin("owner", ownerPin);
+    if (managerPin) setPin("manager", managerPin);
+    return { ok: true };
+  });
+
+  /* -------------------------------------------------------------- settings --- */
+
+  ipcMain.handle("settings:get", () => {
+    const settings = getSettings();
+    // The manager (and the login screen) never sees the sync key.
+    return currentRole === "owner" ? settings : { ...settings, syncKey: "" };
+  });
+
   ipcMain.handle("settings:set", (_event, patch) => {
+    guard(["owner"]);
     const next = updateSettings(patch ?? {});
     scheduleAutoSync();
     return next;
   });
 
-  ipcMain.handle("sync:test", () => testConnection());
-  ipcMain.handle("sync:run", () => performSync());
+  ipcMain.handle("sync:test", (_event) => {
+    guard(["owner"]);
+    return testConnection();
+  });
 
-  ipcMain.handle("products:list", (_event, args) => listProducts(args ?? {}));
-  ipcMain.handle("products:get", (_event, slug: string) => getProduct(slug));
-  ipcMain.handle("products:save", (_event, product: ProductInput) => saveProduct(product));
-  ipcMain.handle("products:delete", (_event, slug: string) => deleteProduct(slug));
-  ipcMain.handle("products:setStock", (_event, args: { slug: string; inStock: boolean }) =>
-    setProductStock(args.slug, args.inStock),
-  );
+  ipcMain.handle("sync:run", () => {
+    guard(["owner", "manager"]);
+    return performSync();
+  });
 
-  ipcMain.handle("orders:list", (_event, args) => listOrders(args ?? {}));
-  ipcMain.handle("orders:setStatus", (_event, args: { id: string; status: OrderStatus }) =>
-    setOrderStatus(args.id, args.status),
-  );
+  /* -------------------------------------------------------------- products --- */
 
-  ipcMain.handle("dashboard:stats", () => dashboardStats());
-  ipcMain.handle("categories:list", () => getCategories());
-  ipcMain.handle("image:upload", (_event, args: { name: string; type: string; base64: string }) =>
-    uploadImage(args),
-  );
+  ipcMain.handle("products:list", (_event, args) => {
+    guard(["owner", "manager"]);
+    const result = listProducts(args ?? {});
+    return { ...result, items: result.items.map(stripCost) };
+  });
+
+  ipcMain.handle("products:get", (_event, slug: string) => {
+    guard(["owner", "manager"]);
+    const product = getProduct(slug);
+    return product ? stripCost(product) : null;
+  });
+
+  ipcMain.handle("products:save", (_event, product: ProductInput) => {
+    guard(["manager"]);
+    const existing =
+      getProduct(product.slug) ??
+      (product.originalSlug ? getProduct(product.originalSlug) : null);
+    // The manager form does not include cost price — keep what the owner had set.
+    return saveProduct({ ...product, costPrice: existing ? existing.costPrice : null });
+  });
+
+  ipcMain.handle("products:delete", (_event, slug: string) => {
+    guard(["manager"]);
+    deleteProduct(slug);
+  });
+
+  ipcMain.handle("products:setStock", (_event, args: { slug: string; inStock: boolean }) => {
+    guard(["manager"]);
+    setProductStock(args.slug, args.inStock);
+  });
+
+  /* ---------------------------------------------------------------- orders --- */
+
+  ipcMain.handle("orders:list", (_event, args) => {
+    guard(["owner"]);
+    return listOrders(args ?? {});
+  });
+
+  ipcMain.handle("orders:setStatus", (_event, args: { id: string; status: OrderStatus }) => {
+    guard(["owner"]);
+    setOrderStatus(args.id, args.status);
+  });
+
+  /* ------------------------------------------------------------- dashboard --- */
+
+  ipcMain.handle("dashboard:stats", () => {
+    guard(["owner"]);
+    return dashboardStats();
+  });
+
+  ipcMain.handle("categories:list", () => {
+    guard(["owner", "manager"]);
+    return getCategories();
+  });
+
+  ipcMain.handle("image:upload", (_event, args: { name: string; type: string; base64: string }) => {
+    guard(["manager"]);
+    return uploadImage(args);
+  });
 
   ipcMain.handle("backup:export", async () => {
+    guard(["owner"]);
     if (!mainWindow) return { ok: false, error: "No window" };
     const result = await dialog.showSaveDialog(mainWindow, {
       title: "Export backup",
@@ -145,7 +281,10 @@ function registerIpc() {
     }
   });
 
-  ipcMain.handle("app:openDataFolder", () => shell.openPath(app.getPath("userData")));
+  ipcMain.handle("app:openDataFolder", () => {
+    guard(["owner"]);
+    return shell.openPath(app.getPath("userData"));
+  });
 }
 
 const gotLock = app.requestSingleInstanceLock();

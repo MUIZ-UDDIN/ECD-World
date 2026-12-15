@@ -3,30 +3,37 @@ import {
   CheckCircle2,
   CircleAlert,
   LayoutDashboard,
+  LogOut,
   Package,
   RefreshCw,
   Settings as SettingsIcon,
   ShoppingBag,
 } from "lucide-react";
 import logo from "./assets/logo.png";
-import type { Settings, SyncResult } from "../../shared/types";
+import type { AuthStatus, Settings, SyncResult } from "../../shared/types";
 import Dashboard, { type Page } from "./pages/Dashboard";
 import Products from "./pages/Products";
 import Orders from "./pages/Orders";
 import SettingsPage from "./pages/Settings";
+import { LoginScreen, SetupScreen } from "./components/AuthScreens";
 import { Spinner } from "./components/ui";
 import { cn, timeAgo } from "./lib/format";
 
-const NAV: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
+const OWNER_NAV: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
   { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "products", label: "Products", icon: Package },
   { id: "orders", label: "Orders", icon: ShoppingBag },
+  { id: "products", label: "Stock", icon: Package },
   { id: "settings", label: "Settings", icon: SettingsIcon },
+];
+
+const MANAGER_NAV: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
+  { id: "products", label: "Products", icon: Package },
 ];
 
 const DEFAULT_URL = "https://ecd-world.vercel.app";
 
 export default function App() {
+  const [auth, setAuth] = useState<AuthStatus | null>(null);
   const [page, setPage] = useState<Page>("dashboard");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -35,9 +42,13 @@ export default function App() {
   const toastTimer = useRef<number | null>(null);
 
   const showToast = useCallback((text: string, kind: "ok" | "err" = "ok") => {
-    setToast({ kind, text });
+    setToast({ text, kind });
     if (toastTimer.current) window.clearTimeout(toastTimer.current);
     toastTimer.current = window.setTimeout(() => setToast(null), 5000);
+  }, []);
+
+  const reloadAuth = useCallback(async () => {
+    setAuth(await window.ecd.auth.status());
   }, []);
 
   const reloadSettings = useCallback(async () => {
@@ -45,7 +56,10 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    void reloadSettings();
+    void reloadAuth();
+  }, [reloadAuth]);
+
+  useEffect(() => {
     const off = window.ecd.sync.onDone((result: SyncResult) => {
       setSyncing(false);
       void reloadSettings();
@@ -75,8 +89,43 @@ export default function App() {
     }
   }, []);
 
+  // ---------- gating: setup → login → role-specific app ----------
+  if (!auth) {
+    return (
+      <div className="flex h-full items-center justify-center bg-cream text-sm text-muted">
+        Loading…
+      </div>
+    );
+  }
+
+  if (!auth.setupComplete) {
+    return <SetupScreen onDone={() => void reloadAuth()} />;
+  }
+
+  if (!auth.role) {
+    return (
+      <LoginScreen
+        onLoggedIn={(role) => {
+          setAuth({ setupComplete: true, role });
+          setPage(role === "owner" ? "dashboard" : "products");
+          void reloadSettings();
+          setRefreshKey((key) => key + 1);
+        }}
+      />
+    );
+  }
+
+  const role = auth.role;
+  const nav = role === "owner" ? OWNER_NAV : MANAGER_NAV;
   const serverUrl = settings?.serverUrl ?? DEFAULT_URL;
   const connected = Boolean(settings?.syncKey);
+
+  const signOut = async () => {
+    await window.ecd.auth.logout();
+    setAuth({ setupComplete: true, role: null });
+    setSettings(null);
+    setPage("dashboard");
+  };
 
   return (
     <div className="flex h-full">
@@ -85,14 +134,19 @@ export default function App() {
           <img src={logo} alt="" className="size-9 rounded-full object-cover" />
           <div>
             <p className="font-display text-lg leading-none tracking-[-0.02em] text-cream">ECD</p>
-            <p className="mt-1 text-[0.5rem] font-semibold tracking-[0.28em] text-cream/50 uppercase">
-              Manager
+            <p
+              className={cn(
+                "mt-1 text-[0.48rem] font-semibold tracking-[0.22em] uppercase",
+                role === "owner" ? "text-amber-200/80" : "text-sage",
+              )}
+            >
+              {role === "owner" ? "Owner" : "Product manager"}
             </p>
           </div>
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-2">
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -115,43 +169,60 @@ export default function App() {
             <span
               className={cn(
                 "size-1.5 rounded-full",
-                !connected ? "bg-clay" : syncing ? "animate-pulse bg-amber-300" : "bg-sage",
+                !connected && role === "owner"
+                  ? "bg-clay"
+                  : syncing
+                    ? "animate-pulse bg-amber-300"
+                    : "bg-sage",
               )}
             />
             <p className="truncate text-[0.68rem] text-cream/55">
-              {!settings
-                ? "Loading…"
-                : !connected
-                  ? "Not connected"
-                  : syncing
-                    ? "Syncing…"
-                    : settings.lastSyncAt
-                      ? `Synced ${timeAgo(settings.lastSyncAt)}`
-                      : "Not synced yet"}
+              {syncing
+                ? "Syncing…"
+                : settings?.lastSyncAt
+                  ? `Synced ${timeAgo(settings.lastSyncAt)}`
+                  : "Not synced yet"}
             </p>
           </div>
           <button
             type="button"
             onClick={() => void syncNow()}
-            disabled={syncing || !connected}
+            disabled={syncing}
             className="flex w-full items-center justify-center gap-2 rounded-full bg-cream px-4 py-2 text-[0.78rem] font-medium text-forest transition-colors hover:bg-white disabled:opacity-40"
           >
             {syncing ? <Spinner className="size-3.5" /> : <RefreshCw className="size-3.5" />}
             Sync now
           </button>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="mt-1 flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-[0.76rem] text-cream/55 transition-colors hover:bg-cream/8 hover:text-cream"
+          >
+            <LogOut className="size-3.5" />
+            Sign out
+          </button>
         </div>
       </aside>
 
       <main className="h-full min-w-0 flex-1 overflow-y-auto bg-cream">
-        {page === "dashboard" && (
+        {role === "owner" && page === "dashboard" && (
           <Dashboard
             refreshKey={refreshKey}
             onNavigate={setPage}
             lastSyncAt={settings?.lastSyncAt ?? ""}
           />
         )}
-        {page === "products" && (
+        {role === "owner" && page === "orders" && (
+          <Orders
+            refreshKey={refreshKey}
+            onToast={(message) => showToast(message)}
+            onSync={() => void syncNow()}
+          />
+        )}
+        {role === "owner" && page === "products" && (
           <Products
+            mode="view"
+            showCost
             serverUrl={serverUrl}
             refreshKey={refreshKey}
             onChanged={() => setRefreshKey((key) => key + 1)}
@@ -159,14 +230,7 @@ export default function App() {
             onSync={() => void syncNow()}
           />
         )}
-        {page === "orders" && (
-          <Orders
-            refreshKey={refreshKey}
-            onToast={(message) => showToast(message)}
-            onSync={() => void syncNow()}
-          />
-        )}
-        {page === "settings" &&
+        {role === "owner" && page === "settings" &&
           (settings ? (
             <SettingsPage
               settings={settings}
@@ -178,6 +242,17 @@ export default function App() {
           ) : (
             <div className="p-10 text-sm text-muted">Loading…</div>
           ))}
+        {role === "manager" && page === "products" && (
+          <Products
+            mode="manage"
+            showCost={false}
+            serverUrl={serverUrl}
+            refreshKey={refreshKey}
+            onChanged={() => setRefreshKey((key) => key + 1)}
+            onToast={(message) => showToast(message)}
+            onSync={() => void syncNow()}
+          />
+        )}
       </main>
 
       {toast && (

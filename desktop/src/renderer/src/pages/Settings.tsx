@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Check, Eye, EyeOff, FolderOpen, HardDriveDownload, RefreshCw, Save, Wifi, WifiOff } from "lucide-react";
+import { Check, Eye, EyeOff, FolderOpen, HardDriveDownload, KeyRound, RefreshCw, Save, Wifi, WifiOff } from "lucide-react";
 import type { ConnectionTest, Settings as SettingsType } from "../../../shared/types";
 import { Button, Card, Checkbox, Field, Input, PageHeader, Spinner } from "../components/ui";
 import { formatDateTime } from "../lib/format";
@@ -26,6 +26,10 @@ export default function SettingsPage({
   const [testResult, setTestResult] = useState<ConnectionTest | null>(null);
   const [info, setInfo] = useState<{ version: string; dbPath: string } | null>(null);
   const [backup, setBackup] = useState<string | null>(null);
+  const [ownerPin, setOwnerPin] = useState("");
+  const [managerPin, setManagerPin] = useState("");
+  const [pinSaving, setPinSaving] = useState(false);
+  const [pinMessage, setPinMessage] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
     setServerUrl(settings.serverUrl);
@@ -72,6 +76,26 @@ export default function SettingsPage({
       onToast("Backup exported.");
     } else if (result.error && result.error !== "cancelled") {
       onToast(result.error);
+    }
+  };
+
+  const updatePins = async () => {
+    setPinSaving(true);
+    setPinMessage(null);
+    try {
+      const result = await window.ecd.auth.changePins({
+        ownerPin: ownerPin || undefined,
+        managerPin: managerPin || undefined,
+      });
+      if (!result.ok) {
+        setPinMessage({ ok: false, text: result.error ?? "Could not update the PINs." });
+        return;
+      }
+      setPinMessage({ ok: true, text: "PINs updated. Use the new PIN next time you sign in." });
+      setOwnerPin("");
+      setManagerPin("");
+    } finally {
+      setPinSaving(false);
     }
   };
 
@@ -198,6 +222,58 @@ export default function SettingsPage({
           </Button>
         </div>
         {backup && <p className="mt-3 text-[0.74rem] break-all text-pine">{backup}</p>}
+      </Card>
+
+      <Card className="mt-4 p-5">
+        <h2 className="text-[0.72rem] font-semibold tracking-[0.16em] text-muted uppercase">
+          Access PINs
+        </h2>
+        <p className="mt-2 text-[0.8rem] leading-relaxed text-muted">
+          The <span className="font-medium text-forest">owner PIN</span> unlocks this dashboard,
+          orders, stock and profit. The{" "}
+          <span className="font-medium text-forest">product manager PIN</span> only unlocks product
+          management — no dashboard, profit or cost prices. Leave a field empty to keep the current PIN.
+        </p>
+        <div className="mt-4 grid grid-cols-2 gap-4">
+          <Field label="New owner PIN" hint="4 to 8 digits">
+            <Input
+              inputMode="numeric"
+              maxLength={8}
+              value={ownerPin}
+              onChange={(event) => setOwnerPin(event.target.value.replace(/\D/g, ""))}
+              placeholder="Leave empty to keep"
+            />
+          </Field>
+          <Field label="New product manager PIN" hint="4 to 8 digits">
+            <Input
+              inputMode="numeric"
+              maxLength={8}
+              value={managerPin}
+              onChange={(event) => setManagerPin(event.target.value.replace(/\D/g, ""))}
+              placeholder="Leave empty to keep"
+            />
+          </Field>
+        </div>
+        {pinMessage && (
+          <p
+            className={
+              pinMessage.ok
+                ? "mt-3 rounded-xl border border-moss/30 bg-moss/10 px-4 py-2.5 text-[0.78rem] text-pine"
+                : "mt-3 rounded-xl border border-clay/25 bg-blush/40 px-4 py-2.5 text-[0.78rem] text-clay"
+            }
+          >
+            {pinMessage.text}
+          </p>
+        )}
+        <Button
+          variant="outline"
+          className="mt-4"
+          onClick={() => void updatePins()}
+          disabled={pinSaving || (!ownerPin && !managerPin)}
+        >
+          {pinSaving ? <Spinner /> : <KeyRound className="size-4" />}
+          Update PINs
+        </Button>
       </Card>
 
       <p className="mt-6 text-center text-[0.72rem] text-muted">
