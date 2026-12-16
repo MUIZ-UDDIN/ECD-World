@@ -59,7 +59,7 @@ export async function checkForChanges(): Promise<{ changed: boolean }> {
   }
 }
 
-export async function runSync(worker: string): Promise<SyncResult> {
+export async function runSync(worker: string, staffId = ""): Promise<SyncResult> {
   const settings = getSettings();
   const at = new Date().toISOString();
 
@@ -80,6 +80,7 @@ export async function runSync(worker: string): Promise<SyncResult> {
   const payload = {
     since: settings.lastPull || new Date(0).toISOString(),
     worker: worker || "Product manager",
+    staffId: staffId || "",
     products: dirty.map(toServerProduct),
     deletedSlugs: deletes,
     orderUpdates: statusUpdates.map((update) => ({ id: update.id, status: update.status })),

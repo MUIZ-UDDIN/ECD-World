@@ -1,13 +1,16 @@
 "use client";
 
 import { useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  Activity,
   Check,
   CircleUserRound,
   Eye,
   EyeOff,
   KeyRound,
+  Pencil,
   Plus,
   Trash2,
   UserCheck,
@@ -18,8 +21,8 @@ import { cn } from "@/lib/utils";
 import {
   ownerCreateStaffAction,
   ownerDeleteStaffAction,
-  ownerResetStaffPasswordAction,
   ownerSetStaffActiveAction,
+  ownerUpdateStaffAction,
 } from "@/lib/owner-staff-actions";
 
 type StaffItem = {
@@ -30,6 +33,9 @@ type StaffItem = {
   online: boolean;
   lastLogin: string;
   lastSeen: string;
+  actions: number;
+  salesCount: number;
+  salesTotalLabel: string;
 };
 
 const field =
@@ -51,9 +57,16 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  const [resetFor, setResetFor] = useState<StaffItem | null>(null);
-  const [resetPassword, setResetPassword] = useState("");
-  const [resetError, setResetError] = useState<string | null>(null);
+  const [editFor, setEditFor] = useState<StaffItem | null>(null);
+  const [editName, setEditName] = useState("");
+  const [editUsername, setEditUsername] = useState("");
+  const [currentPassword, setCurrentPassword] = useState("");
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
+  const [resetMode, setResetMode] = useState(false);
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
+
   const [deleteFor, setDeleteFor] = useState<StaffItem | null>(null);
 
   const onlineCount = staff.filter((member) => member.online).length;
@@ -69,7 +82,9 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
         setCreateError(result.error ?? "Could not create the account.");
         return;
       }
-      setNotice(`Account @${username.trim().toLowerCase()} created — share the username and password with the worker.`);
+      setNotice(
+        `Account @${username.trim().toLowerCase()} created — share the username and password with the worker.`,
+      );
       setName("");
       setUsername("");
       setPassword("");
@@ -89,23 +104,65 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
     }
   };
 
-  const submitReset = async (event: React.FormEvent<HTMLFormElement>) => {
+  const openEdit = (member: StaffItem) => {
+    setEditFor(member);
+    setEditName(member.name);
+    setEditUsername(member.username);
+    setCurrentPassword("");
+    setNewPassword("");
+    setConfirmPassword("");
+    setResetMode(false);
+    setEditError(null);
+  };
+
+  const submitEdit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!resetFor) return;
-    setResetError(null);
-    setBusyId(resetFor.id);
-    try {
-      const result = await ownerResetStaffPasswordAction(resetFor.id, resetPassword);
-      if (!result.ok) {
-        setResetError(result.error ?? "Could not update the password.");
+    if (!editFor) return;
+    setEditError(null);
+
+    const wantingPassword = Boolean(newPassword || confirmPassword || currentPassword || resetMode);
+    if (wantingPassword) {
+      if (!newPassword) {
+        setEditError("Enter a new password (or clear the password fields to keep it unchanged).");
         return;
       }
-      setNotice(`Password updated for @${resetFor.username}.`);
-      setResetFor(null);
-      setResetPassword("");
+      if (newPassword.length < 6) {
+        setEditError("Password must be at least 6 characters.");
+        return;
+      }
+      if (newPassword !== confirmPassword) {
+        setEditError("New passwords don't match.");
+        return;
+      }
+      if (!resetMode && !currentPassword) {
+        setEditError("Enter the current password, or use Reset password if it was forgotten.");
+        return;
+      }
+    }
+
+    setSavingEdit(true);
+    try {
+      const result = await ownerUpdateStaffAction({
+        staffId: editFor.id,
+        name: editName,
+        username: editUsername,
+        currentPassword: resetMode ? undefined : currentPassword || undefined,
+        newPassword: newPassword || undefined,
+        resetPassword: resetMode && Boolean(newPassword),
+      });
+      if (!result.ok) {
+        setEditError(result.error ?? "Could not update the account.");
+        return;
+      }
+      setNotice(
+        newPassword
+          ? `Account updated for @${editUsername.trim().toLowerCase()} — password ${resetMode ? "reset" : "changed"}.`
+          : `Account updated for @${editUsername.trim().toLowerCase()}.`,
+      );
+      setEditFor(null);
       router.refresh();
     } finally {
-      setBusyId(null);
+      setSavingEdit(false);
     }
   };
 
@@ -116,7 +173,9 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
     setBusyId(target.id);
     try {
       await ownerDeleteStaffAction(target.id);
-      setNotice(`Account @${target.username} deleted.`);
+      setNotice(
+        `Login for @${target.username} deleted. Their activity and sales history is still on the dashboard.`,
+      );
       router.refresh();
     } finally {
       setBusyId(null);
@@ -217,7 +276,8 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
               Accounts · {staff.length}
             </h2>
             <span className="text-[0.7rem] text-muted">
-              <span className="font-medium text-pine">{onlineCount} online</span> · {staff.length - onlineCount} offline
+              <span className="font-medium text-pine">{onlineCount} online</span> ·{" "}
+              {staff.length - onlineCount} offline
             </span>
           </div>
 
@@ -277,21 +337,27 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
                       <p className="mt-1 text-[0.68rem] text-muted">
                         Last login: {member.lastLogin} · Last seen: {member.lastSeen}
                       </p>
+                      <p className="mt-1 text-[0.68rem] text-muted">
+                        <span className="font-medium text-forest">{member.actions}</span>{" "}
+                        {member.actions === 1 ? "action" : "actions"} ·{" "}
+                        <span className="font-medium text-forest">{member.salesCount}</span>{" "}
+                        {member.salesCount === 1 ? "shop sale" : "shop sales"} ·{" "}
+                        {member.salesTotalLabel}
+                      </p>
                     </div>
                   </div>
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
                     <button
                       type="button"
-                      onClick={() => {
-                        setResetFor(member);
-                        setResetPassword("");
-                        setResetError(null);
-                      }}
+                      onClick={() => openEdit(member)}
                       disabled={busyId === member.id}
                       className={chip}
                     >
-                      <KeyRound className="size-3.5" aria-hidden /> Reset password
+                      <Pencil className="size-3.5" aria-hidden /> Edit
                     </button>
+                    <Link href={`/owner/activity?member=${member.id}`} className={chip}>
+                      <Activity className="size-3.5" aria-hidden /> View activity
+                    </Link>
                     <button
                       type="button"
                       onClick={() => void toggleActive(member)}
@@ -324,71 +390,167 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
         </div>
       </div>
 
-      {resetFor && (
+      {editFor && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-forest/30 p-6 backdrop-blur-[2px]"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-forest/30 p-4 backdrop-blur-[2px] sm:p-6"
           role="dialog"
           aria-modal="true"
-          aria-label="Reset staff password"
+          aria-label="Edit team account"
         >
           <form
-            onSubmit={submitReset}
-            className="w-full max-w-sm rounded-2xl border border-line bg-cream p-5 shadow-[0_30px_80px_-30px_rgba(27,58,44,0.55)]"
+            onSubmit={submitEdit}
+            className="max-h-[92dvh] w-full max-w-md overflow-y-auto rounded-2xl border border-line bg-cream p-5 shadow-[0_30px_80px_-30px_rgba(27,58,44,0.55)]"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="flex items-center gap-3">
                 <span className="flex size-10 items-center justify-center rounded-full bg-shell text-forest">
-                  <KeyRound className="size-4" aria-hidden />
+                  <Pencil className="size-4" aria-hidden />
                 </span>
                 <div>
-                  <h3 className="font-display text-xl leading-tight text-forest">Reset password</h3>
+                  <h3 className="font-display text-xl leading-tight text-forest">Edit account</h3>
                   <p className="text-[0.74rem] text-muted">
-                    For {resetFor.name} (@{resetFor.username})
+                    {editFor.name} (@{editFor.username})
                   </p>
                 </div>
               </div>
               <button
                 type="button"
-                onClick={() => setResetFor(null)}
+                onClick={() => setEditFor(null)}
                 aria-label="Close"
                 className="cursor-pointer rounded-full p-2 text-muted transition-colors hover:bg-shell hover:text-forest"
               >
                 <X className="size-4" aria-hidden />
               </button>
             </div>
-            <label className="mt-4 block">
-              <span className="mb-1 block text-[0.7rem] font-medium text-forest">New password</span>
-              <input
-                type="text"
-                value={resetPassword}
-                onChange={(event) => setResetPassword(event.target.value)}
-                placeholder="At least 6 characters"
-                autoComplete="new-password"
-                className={field}
-              />
-            </label>
-            {resetError && (
+
+            <div className="mt-4 space-y-3">
+              <label className="block">
+                <span className="mb-1 block text-[0.7rem] font-medium text-forest">Name</span>
+                <input
+                  value={editName}
+                  onChange={(event) => setEditName(event.target.value)}
+                  maxLength={60}
+                  autoComplete="off"
+                  className={field}
+                />
+              </label>
+              <label className="block">
+                <span className="mb-1 block text-[0.7rem] font-medium text-forest">Username</span>
+                <input
+                  value={editUsername}
+                  onChange={(event) =>
+                    setEditUsername(event.target.value.toLowerCase().replace(/\s+/g, ""))
+                  }
+                  maxLength={24}
+                  autoCapitalize="none"
+                  autoComplete="off"
+                  className={field}
+                />
+              </label>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-line bg-white/60 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[0.7rem] font-medium text-forest">
+                  {resetMode ? "Reset password" : "Change password"}
+                </p>
+                {resetMode ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetMode(false);
+                      setEditError(null);
+                    }}
+                    className="cursor-pointer text-[0.68rem] font-medium text-forest underline-offset-2 hover:text-clay hover:underline"
+                  >
+                    I know the current password
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setResetMode(true);
+                      setCurrentPassword("");
+                      setEditError(null);
+                    }}
+                    className="inline-flex cursor-pointer items-center gap-1 rounded-full border border-clay/25 bg-white/70 px-2.5 py-1 text-[0.66rem] font-medium text-clay transition-colors hover:bg-blush/40"
+                  >
+                    <KeyRound className="size-3" aria-hidden /> Reset password
+                  </button>
+                )}
+              </div>
+
+              {resetMode ? (
+                <p className="mt-2 rounded-lg bg-clay/8 px-2.5 py-2 text-[0.68rem] leading-relaxed text-clay">
+                  Forgot the current password? Just enter the new password twice — the current
+                  password is not needed.
+                </p>
+              ) : (
+                <p className="mt-1.5 text-[0.66rem] leading-relaxed text-muted">
+                  Leave password fields blank to keep the current password. To change it, enter the
+                  current password and the new one.
+                </p>
+              )}
+
+              <div className="mt-3 space-y-2.5">
+                {!resetMode && (
+                  <label className="block">
+                    <span className="mb-1 block text-[0.68rem] text-muted">Current password</span>
+                    <input
+                      type="password"
+                      value={currentPassword}
+                      onChange={(event) => setCurrentPassword(event.target.value)}
+                      placeholder="Worker's current password"
+                      autoComplete="off"
+                      className={field}
+                    />
+                  </label>
+                )}
+                <div className={resetMode ? "" : "grid grid-cols-2 gap-2.5"}>
+                  <label className="block">
+                    <span className="mb-1 block text-[0.68rem] text-muted">New password</span>
+                    <input
+                      type="password"
+                      value={newPassword}
+                      onChange={(event) => setNewPassword(event.target.value)}
+                      placeholder="At least 6 characters"
+                      autoComplete="new-password"
+                      className={field}
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="mb-1 block text-[0.68rem] text-muted">
+                      {resetMode ? "Confirm new password" : "Confirm"}
+                    </span>
+                    <input
+                      type="password"
+                      value={confirmPassword}
+                      onChange={(event) => setConfirmPassword(event.target.value)}
+                      placeholder="Repeat new password"
+                      autoComplete="new-password"
+                      className={field}
+                    />
+                  </label>
+                </div>
+              </div>
+            </div>
+
+            {editError && (
               <p role="alert" className="mt-3 rounded-xl bg-blush/50 px-3.5 py-2.5 text-[0.78rem] text-clay">
-                {resetError}
+                {editError}
               </p>
             )}
-            <p className="mt-2 text-[0.68rem] leading-relaxed text-muted">
-              Share the new password with the worker — they&apos;ll use it next time they sign in.
-            </p>
+
             <div className="mt-4 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setResetFor(null)}
-                className={chip}
-              >
+              <button type="button" onClick={() => setEditFor(null)} className={chip}>
                 Cancel
               </button>
               <button
                 type="submit"
-                disabled={busyId === resetFor.id}
+                disabled={savingEdit}
                 className="cursor-pointer rounded-full bg-forest px-4 py-2 text-[0.78rem] font-medium text-cream transition-colors hover:bg-pine disabled:opacity-50"
               >
-                Save password
+                {savingEdit ? "Saving…" : "Save changes"}
               </button>
             </div>
           </form>
@@ -412,11 +574,12 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
                   Confirm delete
                 </p>
                 <h3 className="mt-0.5 font-display text-xl leading-tight text-forest">
-                  Delete {deleteFor.name} (@{deleteFor.username})?
+                  Delete login for {deleteFor.name} (@{deleteFor.username})?
                 </h3>
                 <p className="mt-2 text-[0.8rem] leading-relaxed text-muted">
-                  They will be signed out and can no longer sign in on the desktop app. Activity
-                  history stays intact.
+                  They will be signed out and can no longer sign in. Their shop sales and activity
+                  history are <span className="font-medium text-forest">kept</span> — you can still
+                  see everything on the dashboard.
                 </p>
               </div>
             </div>
@@ -429,7 +592,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
                 onClick={() => void confirmDelete()}
                 className="cursor-pointer rounded-full bg-clay px-5 py-2 text-[0.78rem] font-medium text-cream transition-colors hover:bg-ember"
               >
-                Delete
+                Delete login
               </button>
             </div>
           </div>

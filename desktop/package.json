@@ -1,7 +1,7 @@
 {
   "name": "ecd-world-manager",
   "productName": "ECD World Manager",
-  "version": "2.2.0",
+  "version": "2.2.1",
   "description": "ECD World — product manager, orders and sales dashboard",
   "main": "./out/main/index.js",
   "author": "ECD World",

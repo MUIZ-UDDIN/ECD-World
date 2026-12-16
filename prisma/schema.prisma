@@ -69,6 +69,8 @@ model Order {
   channel       String      @default("website")
   /// Client-generated id for offline shop sales (idempotency).
   clientRef     String?     @unique
+  /// Staff member who recorded a shop sale.
+  staffId       String?
   /// new | confirmed | packed | shipped | delivered | cancelled
   status        String      @default("new")
   customerName  String
@@ -86,6 +88,7 @@ model Order {
 
   @@index([status])
   @@index([channel])
+  @@index([staffId])
   @@index([createdAt])
 }
 
@@ -135,6 +138,8 @@ model UploadedImage {
 model ActivityLog {
   id        String   @id @default(cuid())
   worker    String   @default("Product manager")
+  /// StaffUser id when the action came from a signed-in desktop worker.
+  staffId   String?
   action    String
   entity    String   @default("product")
   entityId  String?
@@ -145,4 +150,5 @@ model ActivityLog {
 
   @@index([createdAt])
   @@index([read])
+  @@index([staffId])
 }

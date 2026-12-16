@@ -46,7 +46,7 @@ Generate a key: `node -e "console.log(require('crypto').randomBytes(24).toString
 
 ## Desktop app — ECD World Manager (Product Manager)
 
-Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.2.0.exe` (Windows x64, ~118 MB)
+Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.2.1.exe` (Windows x64, ~118 MB)
 
 The desktop app is **Product Manager only**. Everything the owner needs (dashboard, orders, profit,
 payments, stock overview, worker activity, CSV exports) lives on the online dashboard at `/owner`.
@@ -123,11 +123,17 @@ The owner can check the shop from any phone or browser — no install needed:
   price, full wrapping SKU/slug, last updated, collections, description spanning the full width once
   duplicates are collapsed, and a "View on website" link). Opening the popup locks background scroll;
   Esc/backdrop closes and restores it.
-- **Team (`/owner/team`):** create desktop accounts (name + unique username + password min 6 chars),
-  reset password, pause/activate, delete (brand confirm dialog); live **Online / Offline** status,
-  last login and last seen. Heartbeat updates `lastSeenAt`; online = within 75s.
+- **Team (`/owner/team`):** create desktop accounts (name + unique username + password min 6 chars).
+  Each member card has **Edit** (change name/username; change password with the current password, or
+  click **Reset password** inside the edit popup to set a new password twice without the current one),
+  Pause/Activate, Delete (brand confirm dialog) and **View activity**. Cards show live **Online /
+  Offline**, last login/seen, and per-member data: actions count, shop sales count + value.
+  Deleting a member removes only the login — shop sales and activity stay (`staffId` + worker name on
+  `Order`/`ActivityLog`) and the owner still sees all of it. Online = heartbeat within 75s.
 - **Activity:** audit trail with filters (pills desktop, brand dropdown mobile): All activity / Orders
-  / Payments / Top products / Worker activity / Low stock (CSV respects filter + Read column). Each
+  / Payments / Top products / Worker activity / Low stock, plus an optional **member filter** from
+  Team's "View activity" (`?member=<staffId>`, preserved across category filters, pagination and CSV
+  export; "Show all team" resets it). CSV respects filter + member + adds Read column. Each
   entry has read/unread state (`ActivityLog.read`) with per-row toggle + delete, checkboxes with Select
   all, bulk Mark read / Mark unread, Delete selected, Delete all and a brand confirmation dialog.
   The header **notification bell** shows the unread count, opens a dropdown of the 5 latest activities
@@ -135,7 +141,7 @@ The owner can check the shop from any phone or browser — no install needed:
   Activity page marks everything read. Dashboard insight cards are not repeated on Activity anymore.
 - **Cursor pointer** on buttons/selects across the dashboard (base CSS rule) including the bell.
 - **Floating pill navigation** with 5 tabs (Overview / Orders / Stock / Team / Activity) — stacked
-  icons+labels on mobile, pills on desktop.
+  icons+labels on mobile, pills on desktop (`sm:max-w-none` so all five tabs stay inside the pill).
 - **CSV export:** Export menu on Overview lets you pick the report (summary, revenue by period, orders,
   payment methods, top products, stock, activity), choose **Current range or Custom From -> To dates** and
   Download CSV. Export CSV buttons on Orders (respects status/search), Stock (respects search) and Activity.
@@ -172,7 +178,7 @@ All endpoints require `Authorization: Bearer <SYNC_KEY>`.
 | --- | --- |
 | `GET /api/sync` | Connectivity test → `{ ok, counts }` |
 | `GET /api/sync/ping` | Realtime change detector → `{ revision, serverTime }` |
-| `POST /api/sync` | Body `{ since, worker, products[], deletedSlugs[], orderUpdates[{ id, status, paymentMethod }], shopSales[{ clientId, items[{ slug, quantity, unitPrice }], paymentMethod, customerName?, phone?, notes? }] }` → applies shop sales (validates stock, creates `channel: "shop"` orders with `clientRef`, decrements stock, activity), products, deletions, order updates; returns `{ serverTime, revision, saleResults, products, categories, orders (with channel + clientRef), settings }` |
+| `POST /api/sync` | Body `{ since, worker, staffId, products[], deletedSlugs[], orderUpdates[{ id, status, paymentMethod }], shopSales[{ clientId, items[{ slug, quantity, unitPrice }], paymentMethod, customerName?, phone?, notes? }] }` → applies shop sales (validates stock, creates `channel: "shop"` orders with `clientRef` + `staffId`, decrements stock, activity with `staffId`), products, deletions, order updates; returns `{ serverTime, revision, saleResults, products, categories, orders (with channel + clientRef), settings }` |
 | `POST /api/sync/upload` | multipart `file` → resized WebP stored in Postgres → `{ url }` |
 | `GET /api/images/[id]` | Serves an uploaded product photo |
 | `POST /api/staff/login` | Body `{ username, password }` → verifies `StaffUser` (scrypt), rate-limited, sets `lastLoginAt`/`lastSeenAt`, returns `{ ok, token, staff }` |
@@ -279,6 +285,14 @@ desktop/
   rows (mobile branded dropdown + desktop pills) and Export CSV carries `filter=`; checkboxes + bulk Mark
   unread + Delete selected + Delete all + single delete with brand confirm dialog; stock banner opens detail
   popup on mobile/desktop (z-index 60 above nav), Esc closes. Test data cleaned afterwards.
+- Owner v6 + desktop v2.2.1 (local e2e): Edit modal (3 password fields default; Reset password inside edit
+  hides current → new/confirm; reset works; wrong current rejected; correct current + new works; name +
+  username updated → login with new username works); Team stats show actions/shop sales/₨; View activity →
+  `/owner/activity?member=<id>` filters to member, category link preserves member, Show all team returns to
+  full activity; Delete login → Team empty but shop sale + activity remain visible and `?member=<id>` still
+  filters by staffId; DB verified `staffId` on orders/activity. Desktop navbar at 1280px width 570,
+  max-width none, all 5 tabs inside pill. Description duplicates collapsed to 1. Desktop v2.2.1 login
+  Worker Two: heartbeat, shop sale + status update both carry `staffId` in Order/ActivityLog.
 - Desktop v2.2.0 + owner v5 (local e2e): Team page create account @rashid (offline), API login + heartbeat →
   Team auto-refreshes Online, pause/activate; website order + shop sale seeded (Pink Tower stock 5 → 3);
   Orders page shows both channels, mobile channel dropdown → `?channel=shop`, CSV has Channel column,

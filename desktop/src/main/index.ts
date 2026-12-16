@@ -76,14 +76,15 @@ function performSync(): Promise<SyncResult> {
   const run = async (): Promise<SyncResult> => {
     try {
       const worker = workerName();
+      const staffId = currentStaff?.id ?? "";
       const saleResults: SyncSaleResult[] = [];
-      let result = await runSync(worker);
+      let result = await runSync(worker, staffId);
       if (result.saleResults) saleResults.push(...result.saleResults);
       // If edits/sales landed while this sync was in flight, push them right away.
       let passes = 0;
       while (result.ok && hasPendingChanges() && passes < 3) {
         passes += 1;
-        result = await runSync(worker);
+        result = await runSync(worker, staffId);
         if (result.saleResults) saleResults.push(...result.saleResults);
       }
       const finalResult: SyncResult = { ...result, saleResults };

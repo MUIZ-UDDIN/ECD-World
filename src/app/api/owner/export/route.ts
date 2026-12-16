@@ -340,8 +340,22 @@ export async function GET(request: Request) {
 
   if (type === "activity") {
     const filter = parseActivityFilter(url.searchParams.get("filter"));
+    const member = (url.searchParams.get("member") ?? "").trim();
+    let where = activityFilterWhere(filter);
+    if (member) {
+      const staff = await prisma.staffUser.findUnique({
+        where: { id: member },
+        select: { name: true },
+      });
+      where = {
+        AND: [
+          where,
+          { OR: [{ staffId: member }, ...(staff ? [{ worker: staff.name }] : [])] },
+        ],
+      };
+    }
     const items = await prisma.activityLog.findMany({
-      where: activityFilterWhere(filter),
+      where,
       orderBy: { createdAt: "desc" },
     });
     const rows: Row[] = [

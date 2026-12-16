@@ -226,6 +226,7 @@ export async function POST(request: Request) {
   let body: {
     since?: string;
     worker?: string;
+    staffId?: string;
     products?: ProductInput[];
     deletedSlugs?: string[];
     orderStatuses?: { id: string; status: string }[];
@@ -239,6 +240,7 @@ export async function POST(request: Request) {
   }
 
   const worker = String(body.worker ?? "").trim().slice(0, 60) || "Product manager";
+  const staffId = String(body.staffId ?? "").trim().slice(0, 60) || null;
   const products = Array.isArray(body.products) ? body.products : [];
   const deletedSlugs = Array.isArray(body.deletedSlugs) ? body.deletedSlugs : [];
   const updates: OrderUpdate[] = [
@@ -319,6 +321,7 @@ export async function POST(request: Request) {
           reference,
           channel: "shop",
           clientRef: clientId,
+          staffId,
           status: "delivered",
           customerName: String(sale.customerName ?? "").trim().slice(0, 120) || "Walk-in customer",
           phone: String(sale.phone ?? "").trim().slice(0, 40) || "—",
@@ -351,6 +354,7 @@ export async function POST(request: Request) {
         .create({
           data: {
             worker,
+            staffId,
             action: "order.created",
             entity: "order",
             entityId: created.id,
@@ -436,6 +440,7 @@ export async function POST(request: Request) {
       await prisma.activityLog.create({
         data: {
           worker,
+          staffId,
           action: "product.created",
           entity: "product",
           entityId: slug,
@@ -448,6 +453,7 @@ export async function POST(request: Request) {
         await prisma.activityLog.create({
           data: {
             worker,
+            staffId,
             action: "product.updated",
             entity: "product",
             entityId: slug,
@@ -467,6 +473,7 @@ export async function POST(request: Request) {
     await prisma.activityLog.create({
       data: {
         worker,
+        staffId,
         action: "product.deleted",
         entity: "product",
         entityId: slug,
@@ -503,6 +510,7 @@ export async function POST(request: Request) {
       await prisma.activityLog.create({
         data: {
           worker,
+          staffId,
           action: "order.updated",
           entity: "order",
           entityId: id,

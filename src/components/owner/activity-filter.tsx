@@ -8,9 +8,11 @@ import { cn } from "@/lib/utils";
 export function ActivityFilter({
   active,
   options,
+  member = "",
 }: {
   active: string;
   options: { key: string; label: string }[];
+  member?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -37,7 +39,11 @@ export function ActivityFilter({
   const select = (key: string) => {
     setOpen(false);
     if (key === active) return;
-    router.push(key === "all" ? "/owner/activity" : `/owner/activity?filter=${key}`);
+    const params = new URLSearchParams();
+    if (key !== "all") params.set("filter", key);
+    if (member) params.set("member", member);
+    const qs = params.toString();
+    router.push(`/owner/activity${qs ? `?${qs}` : ""}`);
   };
 
   return (

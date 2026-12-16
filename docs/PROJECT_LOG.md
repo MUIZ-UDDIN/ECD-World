@@ -4,6 +4,30 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-16 — Team Edit modal + data kept per member (staffId) + navbar width fix; desktop v2.2.1
+
+- **Schema:** `ActivityLog.staffId` and `Order.staffId` (nullable, indexed) so every worker action / shop
+  sale / status update stays linked to the staff account even if renamed or deleted.
+- **Team Edit:** replaced standalone Reset password with **Edit** modal (name, username, current password,
+  new + confirm). Normal change validates current password via `ownerUpdateStaffAction`; **Reset password**
+  inside the edit modal switches to new + confirm only (no current password). Server action
+  `ownerResetStaffPasswordAction` replaced; `ownerDeleteStaffAction` removes only the StaffUser row — orders
+  and activity are never deleted. Team cards show actions count, shop sales count/value and a View activity
+  link (`/owner/activity?member=<staffId>`); delete dialog states history is kept.
+- **Activity member filter:** `getOwnerActivity({ memberId })` combines category filter + staffId/worker name
+  match via AND; Activity page preserves member across category pills/dropdown, pagination and CSV export;
+  "Show all team" resets. Export route supports `member`.
+- **Sync:** desktop sends `staffId` (current signed-in StaffUser id) with every sync; server stores it on
+  shop-sale orders, product/order `ActivityLog` rows and order-update logs. Desktop version bumped to 2.2.1.
+- **Navbar fix:** `nav` had `max-w-sm` at all breakpoints, clipping Team/Activity on desktop; added
+  `sm:max-w-none` (desktop width now 570px, all 5 tabs inside the pill).
+- Verified locally (e2e): Edit reset mode/new/confirm → new password works, old fails; wrong current rejected;
+  correct current + new works; rename → login works; Team stats; member filter + category preserved; delete
+  staff keeps orders/activity and `?member=<id>` still works; DB staffId on orders/activity; desktop v2.2.1
+  sale/status update carry staffId; navbar `allInside: true`; description duplicates 1. Test data cleaned.
+
+---
+
 ## 2026-12-16 — Owner v5 (stock popup fixes, channel orders, Team accounts) + Desktop v2.2.0 (POS sales, orders, username/password login)
 
 - **Schema:** `Order.channel` (`website` | `shop`, default website), `Order.clientRef` (unique, idempotency

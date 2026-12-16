@@ -7,6 +7,7 @@ import { formatDateTime } from "@/lib/owner-format";
 import {
   ACTIVITY_FILTERS,
   getOwnerActivity,
+  getStaffMember,
   parseActivityFilter,
 } from "@/lib/owner-stats";
 
@@ -15,26 +16,34 @@ export const dynamic = "force-dynamic";
 export default async function OwnerActivityPage({
   searchParams,
 }: {
-  searchParams: Promise<{ page?: string; filter?: string }>;
+  searchParams: Promise<{ page?: string; filter?: string; member?: string }>;
 }) {
   const params = await searchParams;
   const filter = parseActivityFilter(params.filter);
+  const memberId = typeof params.member === "string" ? params.member : "";
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
-  const data = await getOwnerActivity({ page, pageSize: 30, filter });
+  const [data, memberInfo] = await Promise.all([
+    getOwnerActivity({ page, pageSize: 30, filter, memberId }),
+    memberId ? getStaffMember(memberId) : Promise.resolve(null),
+  ]);
 
   const activeLabel =
     ACTIVITY_FILTERS.find((item) => item.key === filter)?.label ?? "All activity";
-  const exportHref = `/api/owner/export?type=activity${
-    filter === "all" ? "" : `&filter=${filter}`
-  }`;
+  const memberLabel = memberId ? memberInfo?.name ?? "Team member" : "";
 
-  const href = (target: number) => {
+  const buildQuery = (overrides: { filter?: string; page?: number } = {}) => {
     const query = new URLSearchParams();
-    if (filter !== "all") query.set("filter", filter);
-    if (target > 1) query.set("page", String(target));
+    const nextFilter = overrides.filter ?? filter;
+    if (nextFilter !== "all") query.set("filter", nextFilter);
+    if (memberId) query.set("member", memberId);
+    if (overrides.page && overrides.page > 1) query.set("page", String(overrides.page));
     const qs = query.toString();
     return `/owner/activity${qs ? `?${qs}` : ""}`;
   };
+
+  const exportHref = `/api/owner/export?type=activity${
+    filter === "all" ? "" : `&filter=${filter}`
+  }${memberId ? `&member=${encodeURIComponent(memberId)}` : ""}`;
 
   const items = data.items.map((item) => ({
     id: item.id,
@@ -63,15 +72,24 @@ export default async function OwnerActivityPage({
         <ExportLink href={exportHref} />
       </div>
 
-      <div className="mt-6 flex flex-wrap items-end justify-between gap-2">
+      <div className="mt-6 flex flex-wrap items-center justify-between gap-2">
         <p className="text-[0.82rem] text-muted">
           {data.total} {data.total === 1 ? "entry" : "entries"}
           {filter !== "all" ? ` · ${activeLabel}` : ""}
+          {memberId ? ` · ${memberLabel}` : ""}
         </p>
+        {memberId && (
+          <Link
+            href={`/owner/activity${filter === "all" ? "" : `?filter=${filter}`}`}
+            className="rounded-full border border-line bg-white/70 px-3 py-1.5 text-[0.72rem] font-medium text-forest transition-colors hover:border-forest/30"
+          >
+            Show all team
+          </Link>
+        )}
       </div>
 
       <div className="mt-3 sm:hidden">
-        <ActivityFilter active={filter} options={ACTIVITY_FILTERS} />
+        <ActivityFilter active={filter} options={ACTIVITY_FILTERS} member={memberId} />
       </div>
 
       <div className="mt-3 hidden flex-wrap gap-1.5 sm:flex">
@@ -80,7 +98,7 @@ export default async function OwnerActivityPage({
           return (
             <Link
               key={option.key}
-              href={option.key === "all" ? "/owner/activity" : `/owner/activity?filter=${option.key}`}
+              href={buildQuery({ filter: option.key })}
               aria-current={active ? "true" : undefined}
               className={`rounded-full border px-3.5 py-1.5 text-[0.76rem] font-medium transition-colors ${
                 active
@@ -94,7 +112,7 @@ export default async function OwnerActivityPage({
         })}
       </div>
 
-      {data.total === 0 && filter === "all" ? (
+      {data.total === 0 && filter === "all" && !memberId ? (
         <div className="mt-4 rounded-2xl border border-dashed border-line bg-white/50 px-6 py-14 text-center">
           <p className="font-display text-xl text-forest">Nothing logged yet</p>
           <p className="mx-auto mt-2 max-w-sm text-[0.82rem] text-muted">
@@ -118,7 +136,7 @@ export default async function OwnerActivityPage({
           </p>
           <div className="flex items-center gap-2">
             <Link
-              href={href(data.page - 1)}
+              href={buildQuery({ page: data.page - 1 })}
               aria-disabled={data.page <= 1}
               className={`inline-flex items-center gap-1 rounded-full border border-line bg-white/70 px-3.5 py-1.5 text-[0.76rem] font-medium ${
                 data.page <= 1
@@ -129,7 +147,7 @@ export default async function OwnerActivityPage({
               <ChevronLeft className="size-3.5" /> Newer
             </Link>
             <Link
-              href={href(data.page + 1)}
+              href={buildQuery({ page: data.page + 1 })}
               aria-disabled={data.page >= data.pages}
               className={`inline-flex items-center gap-1 rounded-full border border-line bg-white/70 px-3.5 py-1.5 text-[0.76rem] font-medium ${
                 data.page >= data.pages

@@ -485,6 +485,9 @@ export type StaffRow = {
   lastLoginAt: string;
   lastSeenAt: string;
   createdAt: string;
+  actions: number;
+  salesCount: number;
+  salesTotal: number;
 };
 
 const STAFF_ONLINE_WINDOW_MS = 75_000;
@@ -492,33 +495,78 @@ const STAFF_ONLINE_WINDOW_MS = 75_000;
 export async function getOwnerStaff(): Promise<StaffRow[]> {
   const staff = await prisma.staffUser.findMany({ orderBy: { createdAt: "asc" } });
   const now = Date.now();
-  return staff
-    .map((member) => ({
-      id: member.id,
-      name: member.name,
-      username: member.username,
-      active: member.active,
-      online:
-        member.active &&
-        member.lastSeenAt !== null &&
-        now - member.lastSeenAt.getTime() < STAFF_ONLINE_WINDOW_MS,
-      lastLoginAt: member.lastLoginAt ? member.lastLoginAt.toISOString() : "",
-      lastSeenAt: member.lastSeenAt ? member.lastSeenAt.toISOString() : "",
-      createdAt: member.createdAt.toISOString(),
-    }))
-    .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+  const rows = await Promise.all(
+    staff.map(async (member) => {
+      const [actions, sales] = await Promise.all([
+        prisma.activityLog.count({
+          where: { OR: [{ staffId: member.id }, { worker: member.name }] },
+        }),
+        prisma.order.aggregate({
+          where: { channel: "shop", staffId: member.id },
+          _count: { _all: true },
+          _sum: { subtotal: true },
+        }),
+      ]);
+      return {
+        id: member.id,
+        name: member.name,
+        username: member.username,
+        active: member.active,
+        online:
+          member.active &&
+          member.lastSeenAt !== null &&
+          now - member.lastSeenAt.getTime() < STAFF_ONLINE_WINDOW_MS,
+        lastLoginAt: member.lastLoginAt ? member.lastLoginAt.toISOString() : "",
+        lastSeenAt: member.lastSeenAt ? member.lastSeenAt.toISOString() : "",
+        createdAt: member.createdAt.toISOString(),
+        actions,
+        salesCount: sales._count._all,
+        salesTotal: sales._sum.subtotal ?? 0,
+      };
+    }),
+  );
+  return rows.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
+}
+
+export async function getStaffMember(id: string) {
+  const member = await prisma.staffUser.findUnique({
+    where: { id },
+    select: { id: true, name: true, username: true },
+  });
+  return member;
 }
 
 export async function getOwnerActivity({
   page = 1,
   pageSize = 25,
   filter = "all",
+  memberId = "",
 }: {
   page?: number;
   pageSize?: number;
   filter?: ActivityFilter;
+  memberId?: string;
 }) {
-  const where = activityFilterWhere(filter);
+  const filterWhere = activityFilterWhere(filter);
+  let where: Prisma.ActivityLogWhereInput = filterWhere;
+  const member = memberId.trim();
+  if (member) {
+    const staff = await prisma.staffUser.findUnique({
+      where: { id: member },
+      select: { name: true },
+    });
+    where = {
+      AND: [
+        filterWhere,
+        {
+          OR: [
+            { staffId: member },
+            ...(staff ? [{ worker: staff.name }] : []),
+          ],
+        },
+      ],
+    };
+  }
   const total = await prisma.activityLog.count({ where });
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(Math.max(1, page), pages);

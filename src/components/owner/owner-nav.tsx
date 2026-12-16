@@ -26,7 +26,7 @@ export function OwnerNav() {
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
       <nav
         aria-label="Owner"
-        className="pointer-events-auto flex w-full max-w-sm items-center gap-0.5 rounded-3xl border border-line/80 bg-white/85 p-1.5 shadow-[0_18px_45px_-16px_rgba(27,58,44,0.5)] backdrop-blur-xl supports-[backdrop-filter]:bg-white/70 sm:w-auto sm:gap-1 sm:rounded-full"
+        className="pointer-events-auto flex w-full max-w-sm items-center gap-0.5 rounded-3xl border border-line/80 bg-white/85 p-1.5 shadow-[0_18px_45px_-16px_rgba(27,58,44,0.5)] backdrop-blur-xl supports-[backdrop-filter]:bg-white/70 sm:w-auto sm:max-w-none sm:gap-1 sm:rounded-full"
       >
         {items.map((item) => {
           const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
