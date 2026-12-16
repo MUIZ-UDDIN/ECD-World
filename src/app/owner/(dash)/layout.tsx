@@ -3,10 +3,15 @@ import Image from "next/image";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
 import { OwnerBell } from "@/components/owner/owner-bell";
+import { OwnerLiveRefresh } from "@/components/owner/owner-live-refresh";
 import { OwnerNav } from "@/components/owner/owner-nav";
 import { ownerLogoutAction } from "@/lib/owner-actions";
 import { requireOwner } from "@/lib/owner-auth";
-import { getOwnerRecentActivity, getUnseenActivityCount } from "@/lib/owner-stats";
+import {
+  getOwnerRecentActivity,
+  getUnseenActivityCount,
+} from "@/lib/owner-stats";
+import { getSyncRevision } from "@/lib/sync-revision";
 
 export const metadata: Metadata = {
   title: "Owner dashboard",
@@ -16,13 +21,15 @@ export const metadata: Metadata = {
 
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
   await requireOwner();
-  const [unseen, recentActivity] = await Promise.all([
+  const [unseen, recentActivity, revision] = await Promise.all([
     getUnseenActivityCount(),
     getOwnerRecentActivity(5),
+    getSyncRevision(),
   ]);
 
   return (
     <div className="min-h-dvh bg-cream">
+      <OwnerLiveRefresh initialRevision={revision} />
       <header className="sticky top-0 z-40 border-b border-line bg-cream/92 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
           <Link href="/owner" className="flex items-center gap-2.5">

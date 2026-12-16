@@ -18,11 +18,12 @@ import {
   setSetting,
   updateSettings,
 } from "./db";
-import { runSync, testConnection, uploadImage } from "./sync";
+import { checkForChanges, runSync, testConnection, uploadImage } from "./sync";
 import type { OrderStatus, ProductInput, Role, SyncResult } from "../shared/types";
 
 let mainWindow: BrowserWindow | null = null;
-let syncTimer: NodeJS.Timeout | null = null;
+let watchTimer: NodeJS.Timeout | null = null;
+let watchInFlight = false;
 let syncing = false;
 
 // In-memory session: cleared on every launch and on sign-out.
@@ -65,16 +66,54 @@ async function performSync(): Promise<SyncResult> {
   }
 }
 
-function scheduleAutoSync() {
-  if (syncTimer) {
-    clearInterval(syncTimer);
-    syncTimer = null;
+function stopWatcher() {
+  if (watchTimer) {
+    clearTimeout(watchTimer);
+    watchTimer = null;
   }
+}
+
+function watchDelay() {
+  // Focused app feels instant; backgrounded app still syncs within a few seconds.
+  if (!mainWindow || mainWindow.isDestroyed()) return 6_000;
+  return mainWindow.isFocused() ? 3_000 : 6_000;
+}
+
+function scheduleAutoSync(delay?: number) {
+  stopWatcher();
   const settings = getSettings();
-  if (!settings.autoSync || !settings.syncKey) return;
-  syncTimer = setInterval(() => {
-    void performSync();
-  }, 60_000);
+  if (!settings.autoSync || !settings.syncKey || !currentRole) return;
+  watchTimer = setTimeout(() => void watchTick(), delay ?? watchDelay());
+}
+
+async function watchTick() {
+  watchTimer = null;
+  if (watchInFlight) {
+    scheduleAutoSync();
+    return;
+  }
+  watchInFlight = true;
+  try {
+    const settings = getSettings();
+    if (!settings.autoSync || !settings.syncKey || !currentRole) return;
+    if (!syncing) {
+      const check = await checkForChanges();
+      if (check.changed && !syncing && currentRole) {
+        await performSync();
+      }
+    }
+  } finally {
+    watchInFlight = false;
+    scheduleAutoSync();
+  }
+}
+
+/** Wake the watcher early (window focus, login, settings change). */
+function pokeWatcher(delay = 250) {
+  if (watchInFlight) return;
+  const settings = getSettings();
+  if (!settings.autoSync || !settings.syncKey || !currentRole) return;
+  scheduleAutoSync(delay);
 }
 
 function createWindow() {
@@ -96,6 +135,8 @@ function createWindow() {
   });
 
   mainWindow.once("ready-to-show", () => mainWindow?.show());
+  mainWindow.on("focus", () => pokeWatcher(200));
+  mainWindow.on("show", () => pokeWatcher(200));
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
     void shell.openExternal(url);
@@ -165,11 +206,13 @@ function registerIpc() {
       const name = String(args?.name ?? "").trim().slice(0, 40);
       if (name) setSetting("workerName", name);
     }
+    scheduleAutoSync(300);
     return { ok: true, role };
   });
 
   ipcMain.handle("auth:logout", () => {
     currentRole = null;
+    stopWatcher();
   });
 
   ipcMain.handle("auth:change-pins", (_event, args: { ownerPin?: string; managerPin?: string }) => {
@@ -195,7 +238,7 @@ function registerIpc() {
   ipcMain.handle("settings:set", (_event, patch) => {
     guard(["owner"]);
     const next = updateSettings(patch ?? {});
-    scheduleAutoSync();
+    scheduleAutoSync(300);
     return next;
   });
 

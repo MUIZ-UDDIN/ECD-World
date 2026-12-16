@@ -75,11 +75,20 @@ manager saves). The owner's Stock page has no edit controls.
 ### Offline-first sync
 
 - Products, categories and orders are stored in `%APPDATA%/ecd-world-manager/ecdworld.db` (SQLite).
-- Editing a product sets a `dirty` flag; deletions and order-status changes are queued.
-- Every minute (and on launch, and via **Sync now**) the app POSTs pending changes to
-  `/api/sync`, receives the full product catalogue + any orders changed since the last pull,
-  and replaces its local mirror.
-- Offline: changes stay queued locally and are pushed when the connection returns.
+- Editing a product sets a `dirty` flag; deletions and order updates carry status + payment. Every
+  save / stock toggle / delete / order update is pushed immediately (`onSync` after the action).
+- **Realtime watcher:** while the app is open, main process pings `GET /api/sync/ping` every 3s
+  (6s when backgrounded, immediate check on window focus). The endpoint returns a cheap revision
+  fingerprint (counts + latest timestamps of orders, products, categories, activity). When the
+  website revision differs from the stored one - new website order, owner status/payment update,
+  stock decrement - the app runs a full sync right away and refreshes the open page.
+- On launch and via **Sync now** it POSTs pending changes to `/api/sync`, receives the full
+  product catalogue + any orders changed since the last pull, and replaces its local mirror.
+- Offline: changes stay queued locally (`hasPendingChanges` makes the watcher retry); they are
+  pushed within seconds of reconnecting.
+- No WebSocket server is needed (Vercel Functions are short-lived and Neon has no push channel):
+  the revision ping gives near-instant sync with zero extra hosting. Open owner dashboards poll
+  `/api/owner/revision` every 5s and soft-refresh themselves when data changes.
 - The website is the source of truth for orders; the desktop app is the source of truth for
   products.
 - Product photos: the desktop app uploads to `/api/sync/upload` (sharp → WebP, stored in Postgres
@@ -108,6 +117,9 @@ The owner can check the shop from any phone or browser — no install needed:
   Served by `GET /api/owner/export?type=...&range=...&from=...&to=...&status=...&q=...` (session-gated,
   UTF-8 BOM for Excel).
 - **Installable:** `app/manifest.ts` + icons - on a phone use "Add to Home Screen" to get an app icon and full-screen PWA.
+- **Live:** an open dashboard keeps itself fresh - it polls `/api/owner/revision` every 5s (paused while
+  typing) and soft-refreshes when orders, stock, payments or activity change, including the bell badge
+  and its recent-activity list.
 
 **Worker attribution:** the product manager types their name when signing in on the desktop app. Every sync
 sends it along (`worker` in the payload); the server diffs the product and writes an `ActivityLog` row such as
@@ -134,9 +146,12 @@ All endpoints require `Authorization: Bearer <SYNC_KEY>`.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/sync` | Connectivity test → `{ ok, counts }` |
-| `POST /api/sync` | Body `{ since, worker, products[], deletedSlugs[], orderUpdates[{ id, status, paymentMethod }] }` → applies changes, writes `ActivityLog` rows (worker attribution + product diff), returns `{ serverTime, products, categories, orders, settings }` |
+| `GET /api/sync/ping` | Realtime change detector → `{ revision, serverTime }` |
+| `POST /api/sync` | Body `{ since, worker, products[], deletedSlugs[], orderUpdates[{ id, status, paymentMethod }] }` → applies changes, writes `ActivityLog` rows (worker attribution + product diff), returns `{ serverTime, revision, products, categories, orders, settings }` |
 | `POST /api/sync/upload` | multipart `file` → resized WebP stored in Postgres → `{ url }` |
 | `GET /api/images/[id]` | Serves an uploaded product photo |
+
+Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, used by the open dashboard to auto-refresh.
 
 ## Ordering rules
 
@@ -146,7 +161,7 @@ All endpoints require `Authorization: Bearer <SYNC_KEY>`.
   the order is rejected with `409`; the storefront hides the add-to-cart button and shows
   *Out of stock*.
 - Successful orders decrement tracked stock (`stock - qty`, `inStock = stock > 0`), which the
-  desktop app pulls on its next sync.
+  desktop app pulls on its next realtime sync (within a few seconds).
 - Statuses: `new → confirmed → packed → shipped → delivered`, or `cancelled`.
 
 ## Structure
@@ -164,6 +179,8 @@ src/
       orders/            POST - create order, validate stock, decrement stock, log activity
       owner/export/      GET - session-gated CSV exports (summary, revenue, orders, payments, products, stock, activity)
       sync/              POST/GET - desktop sync + worker attribution
+      sync/ping/         GET - revision fingerprint for the realtime watcher
+      owner/revision/    GET - owner-session revision for live dashboard refresh
       sync/upload/       POST — product photo upload
       images/[id]/       GET — serve photo
       health/            GET — DB connectivity
@@ -216,9 +233,12 @@ desktop/
   with filtered rows, summary/payments/products/orders honour from/to); orders mobile filter is a branded
   listbox (0 native selects, 7 options, Delivered filters to 2 orders, 0px overflow).
 - Packaged `win-unpacked` app launches cleanly (installer rebuilt as v1.1.0).
+- Realtime sync (local e2e): `/api/sync/ping` 401 unauth, revision matches `POST /api/sync`; owner dashboard
+  auto-refreshed 3.6s after a live order (revenue card + bell badge 1); desktop watcher (v1.2.0) pulled a
+  website order automatically, pulled an owner status/payment change automatically, and showed the live
+  sync toast for the manager role; 0 orders / 0 activity left behind.
 
 ## Open items
 
-- Add `SYNC_KEY` to Vercel and redeploy (until then production sync returns 401).
 - Domain cutover (`ecdworld.com` DNS is on Cloudflare) still pending.
 - Windows installer is unsigned — sign it if SmartScreen warnings matter to the client.

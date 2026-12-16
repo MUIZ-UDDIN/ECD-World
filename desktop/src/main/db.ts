@@ -123,11 +123,20 @@ export function getSettings(): Settings {
 export function updateSettings(
   patch: Partial<Pick<Settings, "serverUrl" | "syncKey" | "autoSync">>,
 ) {
+  let endpointChanged = false;
   if (patch.serverUrl !== undefined) {
-    setSetting("serverUrl", patch.serverUrl.trim().replace(/\/+$/, ""));
+    const nextUrl = patch.serverUrl.trim().replace(/\/+$/, "");
+    if (nextUrl !== getSetting("serverUrl")) endpointChanged = true;
+    setSetting("serverUrl", nextUrl);
   }
-  if (patch.syncKey !== undefined) setSetting("syncKey", patch.syncKey.trim());
+  if (patch.syncKey !== undefined) {
+    const nextKey = patch.syncKey.trim();
+    if (nextKey !== getSetting("syncKey")) endpointChanged = true;
+    setSetting("syncKey", nextKey);
+  }
   if (patch.autoSync !== undefined) setSetting("autoSync", patch.autoSync ? "1" : "0");
+  // force the next watcher tick to pick up the new endpoint/key
+  if (endpointChanged) setSetting("lastRevision", "");
   return getSettings();
 }
 
@@ -319,6 +328,13 @@ export function setOrderUpdate(id: string, status: OrderStatus, paymentMethod: s
 }
 
 /* ------------------------------------------------------------------ sync I/O --- */
+
+export function hasPendingChanges(): boolean {
+  const products = db.prepare("select count(*) as n from products where dirty = 1").get() as { n: number };
+  const deletes = db.prepare("select count(*) as n from pending_deletes").get() as { n: number };
+  const updates = db.prepare("select count(*) as n from pending_order_status").get() as { n: number };
+  return Number(products.n) + Number(deletes.n) + Number(updates.n) > 0;
+}
 
 export function dirtyProducts(): LocalProduct[] {
   return (db.prepare("select * from products where dirty = 1").all() as Record<string, unknown>[]).map(

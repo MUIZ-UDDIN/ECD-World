@@ -2,7 +2,9 @@ import {
   applySnapshot,
   clearPending,
   dirtyProducts,
+  getSetting,
   getSettings,
+  hasPendingChanges,
   pendingDeletes,
   pendingOrderUpdates,
   setSetting,
@@ -60,6 +62,32 @@ export async function testConnection(): Promise<ConnectionTest> {
   }
 }
 
+/**
+ * Fast, cheap check used by the realtime watcher: returns changed=true when
+ * the website revision moved since our last sync, or when local edits are
+ * waiting to be pushed (e.g. after being offline).
+ */
+export async function checkForChanges(): Promise<{ changed: boolean }> {
+  const settings = getSettings();
+  if (!settings.syncKey) return { changed: false };
+  if (hasPendingChanges()) return { changed: true };
+
+  const stored = getSetting("lastRevision") ?? "";
+  try {
+    const response = await fetch(`${settings.serverUrl.replace(/\/+$/, "")}/api/sync/ping`, {
+      headers: { Authorization: `Bearer ${settings.syncKey}` },
+      signal: AbortSignal.timeout(12000),
+      cache: "no-store",
+    });
+    if (!response.ok) return { changed: false };
+    const data = (await response.json().catch(() => ({}))) as { revision?: string };
+    if (!data.revision) return { changed: false };
+    return { changed: data.revision !== stored };
+  } catch {
+    return { changed: false };
+  }
+}
+
 export async function runSync(worker: string): Promise<SyncResult> {
   const settings = getSettings();
   const at = new Date().toISOString();
@@ -94,6 +122,7 @@ export async function runSync(worker: string): Promise<SyncResult> {
     const data = (await response.json().catch(() => ({}))) as {
       error?: string;
       serverTime?: string;
+      revision?: string;
       products?: unknown[];
       categories?: unknown[];
       orders?: unknown[];
@@ -115,6 +144,7 @@ export async function runSync(worker: string): Promise<SyncResult> {
     applySnapshot(data as Parameters<typeof applySnapshot>[0]);
     clearPending();
     setSetting("lastSyncAt", new Date().toISOString());
+    if (data.revision) setSetting("lastRevision", data.revision);
 
     return {
       ok: true,

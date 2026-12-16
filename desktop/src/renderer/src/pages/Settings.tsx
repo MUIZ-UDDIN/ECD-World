@@ -150,7 +150,7 @@ export default function SettingsPage({
             label="Sync automatically"
             checked={autoSync}
             onChange={setAutoSync}
-            hint="Checks for orders and pushes local changes every minute while the app is open."
+            hint="Real-time sync: new orders and website updates arrive within seconds, and your edits are pushed the moment you save them."
           />
 
           <div className="flex flex-wrap items-center gap-2">

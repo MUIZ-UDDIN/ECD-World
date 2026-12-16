@@ -4,6 +4,29 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-16 — Realtime sync (revision watcher) + live owner dashboard; desktop v1.2.0
+
+- **Why not WebSockets:** Vercel Functions are short-lived and Neon has no push channel; a persistent
+  WebSocket would need extra hosting (Railway/Fly + LISTEN/NOTIFY or Pusher/Ably). Instead used a cheap
+  revision fingerprint + fast watcher: near-instant sync with zero new infrastructure.
+- **Server:** `src/lib/sync-revision.ts` (one raw-SQL query: counts + max updatedAt/createdAt for orders,
+  products, categories, activity) and `src/lib/sync-auth.ts`. New `GET /api/sync/ping` (sync key) and
+  `GET /api/owner/revision` (owner cookie). `POST /api/sync` now returns `revision`; fixed a race by
+  capturing `capturedAt` then reading revision then querying the snapshot, so `since` can never skip a
+  change that landed at the same moment.
+- **Desktop 1.2.0:** `checkForChanges()` pings every 3s focused / 6s backgrounded, immediate on window
+  focus; syncs when revision changes OR local pending changes exist (offline retry); stores `lastRevision`
+  (reset when URL/key changes). Local saves still push immediately. `hasPendingChanges()` helper in db.
+- **Owner dashboard live:** `OwnerLiveRefresh` in `/owner` layout polls `/api/owner/revision` every 5s
+  (paused while an input/select is focused, 20s when hidden) and calls `router.refresh()`; OwnerBell syncs
+  its unseen count when the layout re-renders so the badge and recent list update live.
+- Verified locally: owner dashboard auto-refreshed in 3.6s with new order + bell badge; desktop watcher
+  pulled website order automatically, pulled owner status/payment update automatically, and manager got
+  the live sync toast; `/api/sync/ping` 401 unauth, revision matches sync response. Desktop installer
+  rebuilt as v1.2.0 (`ECD World Manager Setup 1.2.0.exe`).
+
+---
+
 ## 2026-12-16 — Owner dashboard v3: custom date range, bell dropdown, branded orders filter, custom CSV dates
 
 - **Custom range:** `owner-stats.ts` now parses `?from=YYYY-MM-DD&to=YYYY-MM-DD` (or `?range=custom`) into a

@@ -1,19 +1,13 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { syncAuthorised } from "@/lib/sync-auth";
+import { getSyncRevision } from "@/lib/sync-revision";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const ORDER_STATUSES = ["new", "confirmed", "packed", "shipped", "delivered", "cancelled"];
-
-function authorised(request: Request) {
-  const key = process.env.SYNC_KEY;
-  if (!key) return false;
-  const header = request.headers.get("authorization") ?? "";
-  const token = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  return token.length > 0 && token === key;
-}
 
 function toIntOrNull(value: unknown) {
   if (value === null || value === undefined || value === "") return null;
@@ -120,7 +114,7 @@ const productInclude = {
   categories: { select: { slug: true, name: true } },
 };
 
-async function snapshot(since: Date) {
+async function snapshot(since: Date, capturedAt: Date) {
   const [products, categories, orders, settings] = await Promise.all([
     prisma.product.findMany({ orderBy: { name: "asc" }, include: productInclude }),
     prisma.category.findMany({ orderBy: { position: "asc" } }),
@@ -133,7 +127,7 @@ async function snapshot(since: Date) {
   ]);
 
   return {
-    serverTime: new Date().toISOString(),
+    serverTime: capturedAt.toISOString(),
     products: products.map((product) => ({
       slug: product.slug,
       name: product.name,
@@ -187,7 +181,7 @@ async function snapshot(since: Date) {
 
 /** Connectivity check for the desktop app's "Test connection" button. */
 export async function GET(request: Request) {
-  if (!authorised(request)) {
+  if (!syncAuthorised(request)) {
     return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
   }
   const [products, orders, categories] = await Promise.all([
@@ -207,7 +201,7 @@ export async function GET(request: Request) {
  * changed since `since`. The desktop app is the only writer of products.
  */
 export async function POST(request: Request) {
-  if (!authorised(request)) {
+  if (!syncAuthorised(request)) {
     return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
   }
 
@@ -387,5 +381,12 @@ export async function POST(request: Request) {
   const sinceDate = body.since ? new Date(body.since) : new Date(0);
   const validSince = Number.isNaN(sinceDate.getTime()) ? new Date(0) : sinceDate;
 
-  return NextResponse.json(await snapshot(validSince));
+  // Capture the cursor first, then read the revision, then query the snapshot.
+  // The desktop stores both; any write that lands after the revision read bumps
+  // the revision and is picked up by the next watcher sync, while `since` stays
+  // safely behind it so the order/product query can never skip the change.
+  const capturedAt = new Date();
+  const revision = await getSyncRevision();
+  const data = await snapshot(validSince, capturedAt);
+  return NextResponse.json({ ...data, revision });
 }

@@ -26,6 +26,10 @@ export function OwnerBell({
   const [open, setOpen] = useState(false);
 
   useEffect(() => {
+    setUnseen(initialUnseen);
+  }, [initialUnseen]);
+
+  useEffect(() => {
     if (pathname.startsWith("/owner/activity")) {
       setOpen(false);
       setUnseen(0);
