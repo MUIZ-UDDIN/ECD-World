@@ -67,6 +67,7 @@ export type Settings = {
   autoSync: boolean;
   lastSyncAt: string;
   lastPull: string;
+  workerName: string;
 };
 
 export type SyncResult = {
@@ -127,7 +128,7 @@ export type EcdApi = {
   auth: {
     status: () => Promise<AuthStatus>;
     setup: (args: { ownerPin: string; managerPin: string }) => Promise<AuthResult>;
-    login: (args: { role: Role; pin: string }) => Promise<AuthResult>;
+    login: (args: { role: Role; pin: string; name?: string }) => Promise<AuthResult>;
     logout: () => Promise<void>;
     changePins: (args: { ownerPin?: string; managerPin?: string }) => Promise<AuthResult>;
   };
@@ -149,7 +150,7 @@ export type EcdApi = {
   };
   orders: {
     list: (args?: { status?: string; q?: string }) => Promise<Order[]>;
-    setStatus: (args: { id: string; status: OrderStatus }) => Promise<void>;
+    update: (args: { id: string; status: OrderStatus; paymentMethod: string }) => Promise<void>;
   };
   dashboard: () => Promise<DashboardStats>;
   categories: () => Promise<Category[]>;

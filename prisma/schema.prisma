@@ -111,3 +111,17 @@ model UploadedImage {
   mime      String   @default("image/webp")
   createdAt DateTime @default(now())
 }
+
+/// Audit trail: product changes and order updates pushed from the desktop app,
+/// plus orders created by customers on the website.
+model ActivityLog {
+  id        String   @id @default(cuid())
+  worker    String   @default("Product manager")
+  action    String
+  entity    String   @default("product")
+  entityId  String?
+  summary   String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

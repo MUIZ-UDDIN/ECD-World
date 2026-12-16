@@ -13,8 +13,9 @@ import {
   listOrders,
   listProducts,
   saveProduct,
-  setOrderStatus,
+  setOrderUpdate,
   setProductStock,
+  setSetting,
   updateSettings,
 } from "./db";
 import { runSync, testConnection, uploadImage } from "./sync";
@@ -54,7 +55,9 @@ async function performSync(): Promise<SyncResult> {
   }
   syncing = true;
   try {
-    const result = await runSync();
+    const worker =
+      currentRole === "owner" ? "Owner" : getSettings().workerName || "Product manager";
+    const result = await runSync(worker);
     notify("sync:done", result);
     return result;
   } finally {
@@ -138,7 +141,7 @@ function registerIpc() {
     return { ok: true };
   });
 
-  ipcMain.handle("auth:login", (_event, args: { role?: Role; pin?: string }) => {
+  ipcMain.handle("auth:login", (_event, args: { role?: Role; pin?: string; name?: string }) => {
     const role: Role = args?.role === "owner" ? "owner" : "manager";
     const pin = String(args?.pin ?? "");
     if (Date.now() < lockedUntil) {
@@ -158,6 +161,10 @@ function registerIpc() {
     }
     failedAttempts = 0;
     currentRole = role;
+    if (role === "manager") {
+      const name = String(args?.name ?? "").trim().slice(0, 40);
+      if (name) setSetting("workerName", name);
+    }
     return { ok: true, role };
   });
 
@@ -242,9 +249,9 @@ function registerIpc() {
     return listOrders(args ?? {});
   });
 
-  ipcMain.handle("orders:setStatus", (_event, args: { id: string; status: OrderStatus }) => {
+  ipcMain.handle("orders:update", (_event, args: { id: string; status: OrderStatus; paymentMethod: string }) => {
     guard(["owner"]);
-    setOrderStatus(args.id, args.status);
+    setOrderUpdate(args.id, args.status, String(args.paymentMethod || "Cash"));
   });
 
   /* ------------------------------------------------------------- dashboard --- */

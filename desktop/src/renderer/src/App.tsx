@@ -57,7 +57,8 @@ export default function App() {
 
   useEffect(() => {
     void reloadAuth();
-  }, [reloadAuth]);
+    void reloadSettings();
+  }, [reloadAuth, reloadSettings]);
 
   useEffect(() => {
     const off = window.ecd.sync.onDone((result: SyncResult) => {
@@ -105,6 +106,7 @@ export default function App() {
   if (!auth.role) {
     return (
       <LoginScreen
+        defaultWorkerName={settings?.workerName ?? ""}
         onLoggedIn={(role) => {
           setAuth({ setupComplete: true, role });
           setPage(role === "owner" ? "dashboard" : "products");

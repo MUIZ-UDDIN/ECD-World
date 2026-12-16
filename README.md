@@ -37,6 +37,7 @@ npm run dev          # http://localhost:3000
 | `DATABASE_URL` | Postgres **pooled** connection (Neon integration creates it) |
 | `DATABASE_URL_UNPOOLED` | Postgres direct connection — used by `db push` / migrations |
 | `SYNC_KEY` | Shared secret between the website and the desktop app. **Also required in Vercel for sync to work.** |
+| `OWNER_EMAIL` / `OWNER_PASSWORD` | Optional env fallback for the owner login. Normally the credentials are stored hashed in the database (`owner:email` / `owner:credential` settings) — no Vercel env needed. |
 
 Generate a key: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`
 
@@ -61,7 +62,7 @@ hashed with scrypt on the PC, asked again every launch; 5 wrong attempts locks f
 | | Owner | Product manager |
 | --- | --- | --- |
 | Dashboard (revenue, profit, stock alerts) | ✅ | — |
-| Orders (view, update status) | ✅ | — |
+| Orders (view, update status + payment method) | ✅ | — |
 | Stock (read-only list, cost prices) | ✅ | — |
 | Products add / edit / delete / stock toggle / images | — (read-only) | ✅ |
 | Settings, sync key, PINs, backup | ✅ | — |
@@ -84,6 +85,21 @@ manager saves). The owner's Stock page has no edit controls.
 - Product photos: the desktop app uploads to `/api/sync/upload` (sharp → WebP, stored in Postgres
   `UploadedImage`), served from `/api/images/[id]`. No Blob/object storage needed.
 
+### Online owner dashboard (`/owner`)
+
+The owner can check the shop from any phone or browser — no install needed:
+
+- **Login:** `/owner/login` with `OWNER_EMAIL` + `OWNER_PASSWORD` (session cookie, 30 days, rate limited).
+- **Overview:** revenue, profit, active orders, stock alerts, 14-day chart, **payment-method breakdown** (Cash / Card / Online transfer), recent orders, **worker activity** feed, top products, low stock.
+- **Orders:** filter by status, search, open an order, change status and payment method (logged as "Owner").
+- **Stock:** read-only list with stock levels and cost prices.
+- **Activity:** full audit trail of every product edit/delete and order update from the desktop app, plus new website orders.
+- **Installable:** `app/manifest.ts` + icons — on a phone use "Add to Home Screen" to get an app icon and full-screen PWA.
+
+**Worker attribution:** the product manager types their name when signing in on the desktop app. Every sync
+sends it along (`worker` in the payload); the server diffs the product and writes an `ActivityLog` row such as
+`Rashid — Updated "Pink Tower" — stock 20 → 18`.
+
 ### Build the installer
 
 ```bash
@@ -105,7 +121,7 @@ All endpoints require `Authorization: Bearer <SYNC_KEY>`.
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/sync` | Connectivity test → `{ ok, counts }` |
-| `POST /api/sync` | Body `{ since, products[], deletedSlugs[], orderStatuses[] }` → applies changes, returns `{ serverTime, products, categories, orders, settings }` |
+| `POST /api/sync` | Body `{ since, worker, products[], deletedSlugs[], orderUpdates[{ id, status, paymentMethod }] }` → applies changes, writes `ActivityLog` rows (worker attribution + product diff), returns `{ serverTime, products, categories, orders, settings }` |
 | `POST /api/sync/upload` | multipart `file` → resized WebP stored in Postgres → `{ url }` |
 | `GET /api/images/[id]` | Serves an uploaded product photo |
 
@@ -130,14 +146,19 @@ prisma/
 src/
   app/
     (store)/             storefront (force-dynamic — the build never touches the DB)
+    owner/               online owner dashboard (/owner/login, overview, orders, stock, activity)
     api/
-      orders/            POST — create order, validate stock, decrement stock
-      sync/              POST/GET — desktop sync
+      orders/            POST — create order, validate stock, decrement stock, log activity
+      sync/              POST/GET — desktop sync + worker attribution
       sync/upload/       POST — product photo upload
       images/[id]/       GET — serve photo
       health/            GET — DB connectivity
+    manifest.ts          PWA manifest for the owner dashboard
+  components/owner/      owner dashboard UI
   components/            storefront components
-  lib/                   catalog, catalog-db, cart, whatsapp, db, rate-limit
+  lib/                   catalog, catalog-db, cart, whatsapp, db, rate-limit,
+                         owner-auth, owner-actions, owner-stats, owner-format
+  proxy.ts               gates /owner/* behind the owner session cookie
 desktop/
   src/main/              Electron main: db (node:sqlite), sync, IPC, window
   src/preload/           contextBridge API (window.ecd)
@@ -149,7 +170,7 @@ desktop/
 ## Deployment
 
 1. Vercel project connected to this repo.
-2. Env vars: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, **`SYNC_KEY`** (same value as the desktop app).
+2. Env vars: `DATABASE_URL`, `DATABASE_URL_UNPOOLED`, **`SYNC_KEY`**. (`OWNER_EMAIL` / `OWNER_PASSWORD` are optional — the owner login lives hashed in the DB.)
 3. `vercel.json` pins functions to `sin1` (matches the Neon database in Singapore).
 4. Storefront routes are `force-dynamic`: Vercel builds in `iad1` while Neon is in `sin1`, so the
    build must not query the database.
@@ -167,7 +188,11 @@ desktop/
   Orders, Stock (read-only, no add/edit/switch), Settings (PIN card); manager sees Products only,
   no cost column/cost field, dashboard/orders/settings IPC calls blocked and sync key not leaked,
   manager stock edit synced while cost price 1200 stayed intact; sign-out returns to login.
-- Packaged `win-unpacked` app launches cleanly.
+- Owner dashboard (local e2e): `/owner` redirects to login; wrong password rejected; overview shows
+  revenue, payment breakdown, recent order and worker activity; order payment changed on web logged as
+  Owner; activity feed lists `Rashid — stock 20 → 18`, website order and owner update; stock shows
+  `18 left`; 0px horizontal overflow at 390px; nav fits all four tabs.
+- Packaged `win-unpacked` app launches cleanly (installer rebuilt as v1.1.0).
 
 ## Open items
 

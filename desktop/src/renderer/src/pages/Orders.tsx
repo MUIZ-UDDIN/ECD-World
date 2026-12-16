@@ -13,6 +13,7 @@ const UPDATE_STATUSES: OrderStatus[] = [
   "delivered",
   "cancelled",
 ];
+const PAYMENT_OPTIONS = ["Cash", "Card", "Online transfer", "Cash on delivery"];
 
 export default function Orders({
   refreshKey,
@@ -104,7 +105,9 @@ export default function Orders({
                 <tr key={order.id} className="transition-colors hover:bg-shell/30">
                   <td className="px-4 py-3">
                     <p className="font-medium text-ink">{order.reference}</p>
-                    <p className="text-[0.68rem] text-muted">{formatDate(order.createdAt)}</p>
+                    <p className="text-[0.68rem] text-muted">
+                      {formatDate(order.createdAt)} · {order.paymentMethod}
+                    </p>
                   </td>
                   <td className="px-4 py-3">
                     <p className="truncate text-ink">{order.customerName}</p>
@@ -165,19 +168,25 @@ function OrderDetail({
   onSync: () => void;
 }) {
   const [status, setStatus] = useState<OrderStatus>(order.status);
+  const [payment, setPayment] = useState(order.paymentMethod);
   const [saving, setSaving] = useState(false);
   const wa = waNumber(order.phone);
+  const dirty = status !== order.status || payment !== order.paymentMethod;
+  const paymentChoices = PAYMENT_OPTIONS.includes(order.paymentMethod)
+    ? PAYMENT_OPTIONS
+    : [...PAYMENT_OPTIONS, order.paymentMethod];
 
   useEffect(() => {
     setStatus(order.status);
-  }, [order.id, order.status]);
+    setPayment(order.paymentMethod);
+  }, [order.id, order.status, order.paymentMethod]);
 
-  const updateStatus = async () => {
+  const updateOrder = async () => {
     setSaving(true);
     try {
-      await window.ecd.orders.setStatus({ id: order.id, status });
-      onUpdated({ ...order, status });
-      onToast(`${order.reference} marked ${STATUS_LABELS[status].toLowerCase()}.`);
+      await window.ecd.orders.update({ id: order.id, status, paymentMethod: payment });
+      onUpdated({ ...order, status, paymentMethod: payment });
+      onToast(`${order.reference} saved — ${STATUS_LABELS[status].toLowerCase()} · ${payment}.`);
       onSync();
     } finally {
       setSaving(false);
@@ -205,8 +214,8 @@ function OrderDetail({
           <Button variant="outline" onClick={onClose}>
             Close
           </Button>
-          <Button onClick={updateStatus} disabled={saving || status === order.status}>
-            Update status
+          <Button onClick={updateOrder} disabled={saving || !dirty}>
+            Save order
           </Button>
         </>
       }
@@ -288,21 +297,38 @@ function OrderDetail({
         <div className="col-span-2 space-y-4">
           <Card className="p-4">
             <p className="text-[0.68rem] font-semibold tracking-[0.14em] text-muted uppercase">
-              Order status
+              Status &amp; payment
             </p>
-            <Select
-              value={status}
-              onChange={(event) => setStatus(event.target.value as OrderStatus)}
-              className="mt-3 capitalize"
-            >
-              {UPDATE_STATUSES.map((item) => (
-                <option key={item} value={item}>
-                  {STATUS_LABELS[item]}
-                </option>
-              ))}
-            </Select>
+            <label className="mt-3 block">
+              <span className="mb-1 block text-[0.66rem] tracking-[0.1em] text-muted uppercase">
+                Order status
+              </span>
+              <Select
+                value={status}
+                onChange={(event) => setStatus(event.target.value as OrderStatus)}
+                className="capitalize"
+              >
+                {UPDATE_STATUSES.map((item) => (
+                  <option key={item} value={item}>
+                    {STATUS_LABELS[item]}
+                  </option>
+                ))}
+              </Select>
+            </label>
+            <label className="mt-3 block">
+              <span className="mb-1 block text-[0.66rem] tracking-[0.1em] text-muted uppercase">
+                Payment received by
+              </span>
+              <Select value={payment} onChange={(event) => setPayment(event.target.value)}>
+                {paymentChoices.map((method) => (
+                  <option key={method} value={method}>
+                    {method}
+                  </option>
+                ))}
+              </Select>
+            </label>
             <p className="mt-2 text-[0.7rem] leading-relaxed text-muted">
-              The new status syncs back to the website so the order history stays correct.
+              Both sync back to the website and to the owner&apos;s online dashboard.
             </p>
           </Card>
 

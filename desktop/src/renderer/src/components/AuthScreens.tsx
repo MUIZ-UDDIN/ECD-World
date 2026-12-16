@@ -145,9 +145,16 @@ export function SetupScreen({ onDone }: { onDone: () => void }) {
   );
 }
 
-export function LoginScreen({ onLoggedIn }: { onLoggedIn: (role: Role) => void }) {
+export function LoginScreen({
+  onLoggedIn,
+  defaultWorkerName = "",
+}: {
+  onLoggedIn: (role: Role) => void;
+  defaultWorkerName?: string;
+}) {
   const [role, setRole] = useState<Role>("owner");
   const [pin, setPin] = useState("");
+  const [name, setName] = useState(defaultWorkerName);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -156,10 +163,14 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: (role: Role) => void }
       setError("Enter your PIN.");
       return;
     }
+    if (role === "manager" && !name.trim()) {
+      setError("Enter your name so the owner can see who made changes.");
+      return;
+    }
     setBusy(true);
     setError(null);
     try {
-      const result = await window.ecd.auth.login({ role, pin });
+      const result = await window.ecd.auth.login({ role, pin, name: name.trim() });
       if (!result.ok) {
         setError(result.error ?? "Incorrect PIN.");
         setPin("");
@@ -223,6 +234,26 @@ export function LoginScreen({ onLoggedIn }: { onLoggedIn: (role: Role) => void }
               </button>
             ))}
           </div>
+
+          {role === "manager" && (
+            <div className="mt-5">
+              <label htmlFor="login-name" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
+                Your name
+              </label>
+              <input
+                id="login-name"
+                value={name}
+                onChange={(event) => setName(event.target.value)}
+                maxLength={40}
+                autoComplete="off"
+                placeholder="e.g. Rashid"
+                className="w-full rounded-2xl border border-line bg-white/80 px-4 py-3 text-sm text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-forest focus:ring-2 focus:ring-forest/10"
+              />
+              <p className="mt-1 text-[0.68rem] text-muted">
+                Shown to the owner in the activity feed — who added or changed what.
+              </p>
+            </div>
+          )}
 
           <div className="mt-5">
             <PinField

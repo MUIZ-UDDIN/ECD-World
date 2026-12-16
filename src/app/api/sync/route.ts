@@ -33,6 +33,67 @@ function slugify(value: string) {
     .slice(0, 80);
 }
 
+function money(value: number | null) {
+  return value === null ? "on request" : `₨ ${value.toLocaleString("en-PK")}`;
+}
+
+function summariseChanges(
+  existing: {
+    name: string;
+    sku: string | null;
+    shortDescription: string;
+    description: string;
+    price: number | null;
+    costPrice: number | null;
+    regularPrice: number | null;
+    stock: number | null;
+    onSale: boolean;
+    inStock: boolean;
+    featured: boolean;
+    published: boolean;
+    images: { url: string }[];
+    categories: { slug: string }[];
+  },
+  next: {
+    name: string;
+    sku: string | null;
+    shortDescription: string;
+    description: string;
+    price: number | null;
+    costPrice: number | null;
+    regularPrice: number | null;
+    stock: number | null;
+    onSale: boolean;
+    inStock: boolean;
+    featured: boolean;
+    published: boolean;
+  },
+  imageUrls: string[],
+  categorySlugs: string[],
+) {
+  const changes: string[] = [];
+  if (existing.name !== next.name) changes.push(`name → “${next.name}”`);
+  if (existing.sku !== next.sku) changes.push("SKU");
+  if (existing.price !== next.price) changes.push(`price ${money(existing.price)} → ${money(next.price)}`);
+  if (existing.costPrice !== next.costPrice) changes.push("cost price");
+  if (existing.stock !== next.stock) {
+    changes.push(`stock ${existing.stock ?? "not tracked"} → ${next.stock ?? "not tracked"}`);
+  }
+  if (existing.inStock !== next.inStock) changes.push(next.inStock ? "marked in stock" : "marked OUT OF STOCK");
+  if (existing.published !== next.published) changes.push(next.published ? "published" : "hidden (draft)");
+  if (existing.featured !== next.featured) changes.push(next.featured ? "featured" : "not featured");
+  if (existing.onSale !== next.onSale) changes.push("sale badge");
+  if (existing.regularPrice !== next.regularPrice) changes.push("compare-at price");
+  if (existing.shortDescription !== next.shortDescription || existing.description !== next.description) {
+    changes.push("description");
+  }
+  const oldImages = existing.images.map((image) => image.url).join("|");
+  if (oldImages !== imageUrls.join("|")) changes.push("images");
+  const oldCategories = existing.categories.map((category) => category.slug).sort().join(",");
+  if (oldCategories !== [...categorySlugs].sort().join(",")) changes.push("collections");
+  return changes;
+}
+
 type ProductInput = {
   slug?: string;
   name?: string;
@@ -51,6 +112,8 @@ type ProductInput = {
   categories?: string[];
   images?: string[];
 };
+
+type OrderUpdate = { id?: string; status?: string; paymentMethod?: string };
 
 const productInclude = {
   images: { orderBy: { position: "asc" as const } },
@@ -140,7 +203,7 @@ export async function GET(request: Request) {
 }
 
 /**
- * Push local changes (products, deletions, order statuses) and pull everything
+ * Push local changes (products, deletions, order updates) and pull everything
  * changed since `since`. The desktop app is the only writer of products.
  */
 export async function POST(request: Request) {
@@ -150,9 +213,11 @@ export async function POST(request: Request) {
 
   let body: {
     since?: string;
+    worker?: string;
     products?: ProductInput[];
     deletedSlugs?: string[];
     orderStatuses?: { id: string; status: string }[];
+    orderUpdates?: OrderUpdate[];
   };
   try {
     body = await request.json();
@@ -160,9 +225,13 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
+  const worker = String(body.worker ?? "").trim().slice(0, 60) || "Product manager";
   const products = Array.isArray(body.products) ? body.products : [];
   const deletedSlugs = Array.isArray(body.deletedSlugs) ? body.deletedSlugs : [];
-  const orderStatuses = Array.isArray(body.orderStatuses) ? body.orderStatuses : [];
+  const updates: OrderUpdate[] = [
+    ...(Array.isArray(body.orderUpdates) ? body.orderUpdates : []),
+    ...(Array.isArray(body.orderStatuses) ? body.orderStatuses : []),
+  ];
 
   // ---- apply product upserts ----
   for (const input of products) {
@@ -211,6 +280,11 @@ export async function POST(request: Request) {
     const imageUrls = (input.images ?? []).map(String).filter(Boolean);
     const images = imageUrls.map((url, index) => ({ url, alt: name, position: index }));
 
+    const existing = await prisma.product.findUnique({
+      where: { slug },
+      include: { images: { orderBy: { position: "asc" } }, categories: { select: { slug: true } } },
+    });
+
     await prisma.product.upsert({
       where: { slug },
       update: {
@@ -225,22 +299,88 @@ export async function POST(request: Request) {
         categories: { connect: categoryIds },
       },
     });
+
+    if (!existing) {
+      await prisma.activityLog.create({
+        data: {
+          worker,
+          action: "product.created",
+          entity: "product",
+          entityId: slug,
+          summary: `Added “${name}” · ${money(data.price)}${data.stock === null ? "" : ` · ${data.stock} in stock`}`,
+        },
+      });
+    } else {
+      const changes = summariseChanges(existing, data, imageUrls, categorySlugs);
+      if (changes.length > 0) {
+        await prisma.activityLog.create({
+          data: {
+            worker,
+            action: "product.updated",
+            entity: "product",
+            entityId: slug,
+            summary: `Updated “${name}” — ${changes.join(", ")}`.slice(0, 300),
+          },
+        });
+      }
+    }
   }
 
   // ---- apply deletions ----
-  if (deletedSlugs.length > 0) {
-    await prisma.product.deleteMany({ where: { slug: { in: deletedSlugs.map(String) } } });
+  for (const rawSlug of deletedSlugs) {
+    const slug = String(rawSlug);
+    const existing = await prisma.product.findUnique({ where: { slug }, select: { name: true } });
+    if (!existing) continue;
+    await prisma.product.delete({ where: { slug } }).catch(() => null);
+    await prisma.activityLog.create({
+      data: {
+        worker,
+        action: "product.deleted",
+        entity: "product",
+        entityId: slug,
+        summary: `Deleted product “${existing.name}”`,
+      },
+    });
   }
 
-  // ---- apply order status changes ----
-  for (const update of orderStatuses) {
-    if (!update?.id || !ORDER_STATUSES.includes(update.status)) continue;
-    await prisma.order
-      .update({ where: { id: String(update.id) }, data: { status: update.status } })
-      .catch(() => null);
+  // ---- apply order status / payment updates ----
+  const seen = new Set<string>();
+  for (const update of updates) {
+    const id = update?.id ? String(update.id) : "";
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+
+    const existing = await prisma.order.findUnique({ where: { id } });
+    if (!existing) continue;
+
+    const data: { status?: string; paymentMethod?: string } = {};
+    const notes: string[] = [];
+
+    if (update.status && ORDER_STATUSES.includes(update.status) && update.status !== existing.status) {
+      data.status = update.status;
+      notes.push(`status ${existing.status} → ${update.status}`);
+    }
+    const payment = update.paymentMethod ? String(update.paymentMethod).slice(0, 60) : "";
+    if (payment && payment !== existing.paymentMethod) {
+      data.paymentMethod = payment;
+      notes.push(`payment ${existing.paymentMethod} → ${payment}`);
+    }
+
+    if (Object.keys(data).length > 0) {
+      await prisma.order.update({ where: { id }, data });
+      await prisma.activityLog.create({
+        data: {
+          worker,
+          action: "order.updated",
+          entity: "order",
+          entityId: id,
+          summary: `Order ${existing.reference}: ${notes.join(", ")}`,
+        },
+      });
+    }
   }
 
-  if (products.length > 0 || deletedSlugs.length > 0 || orderStatuses.length > 0) {
+  if (products.length > 0 || deletedSlugs.length > 0 || updates.length > 0) {
     revalidatePath("/", "layout");
   }
 

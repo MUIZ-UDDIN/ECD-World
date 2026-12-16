@@ -37,7 +37,7 @@ const api: EcdApi = {
 
   orders: {
     list: (args) => ipcRenderer.invoke("orders:list", args),
-    setStatus: (args) => ipcRenderer.invoke("orders:setStatus", args),
+    update: (args) => ipcRenderer.invoke("orders:update", args),
   },
 
   dashboard: () => ipcRenderer.invoke("dashboard:stats"),

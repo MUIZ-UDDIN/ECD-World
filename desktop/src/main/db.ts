@@ -84,6 +84,12 @@ export function initDb(file: string) {
     setSetting("syncKey", typeof __DEFAULT_SYNC_KEY__ !== "undefined" ? __DEFAULT_SYNC_KEY__ : "");
   }
   if (getSetting("autoSync") === null) setSetting("autoSync", "1");
+
+  // migration: order updates now carry a payment method too
+  const pendingCols = db.prepare("PRAGMA table_info(pending_order_status)").all() as { name: string }[];
+  if (!pendingCols.some((column) => column.name === "payment_method")) {
+    db.exec("ALTER TABLE pending_order_status ADD COLUMN payment_method TEXT");
+  }
 }
 
 export function getDbPath() {
@@ -110,6 +116,7 @@ export function getSettings(): Settings {
     autoSync: (getSetting("autoSync") ?? "1") === "1",
     lastSyncAt: getSetting("lastSyncAt") ?? "",
     lastPull: getSetting("lastPull") ?? "",
+    workerName: getSetting("workerName") ?? "",
   };
 }
 
@@ -297,15 +304,18 @@ export function listOrders({
     });
 }
 
-export function setOrderStatus(id: string, status: OrderStatus) {
-  db.prepare("update orders set status = ?, updated_at = ? where id = ?").run(
+export function setOrderUpdate(id: string, status: OrderStatus, paymentMethod: string) {
+  const now = new Date().toISOString();
+  db.prepare("update orders set status = ?, payment_method = ?, updated_at = ? where id = ?").run(
     status,
-    new Date().toISOString(),
+    paymentMethod,
+    now,
     id,
   );
   db.prepare(
-    "insert into pending_order_status (id, status) values (?, ?) on conflict(id) do update set status = excluded.status",
-  ).run(id, status);
+    `insert into pending_order_status (id, status, payment_method) values (?, ?, ?)
+     on conflict(id) do update set status = excluded.status, payment_method = excluded.payment_method`,
+  ).run(id, status, paymentMethod);
 }
 
 /* ------------------------------------------------------------------ sync I/O --- */
@@ -320,11 +330,15 @@ export function pendingDeletes(): string[] {
   return (db.prepare("select slug from pending_deletes").all() as { slug: string }[]).map((r) => r.slug);
 }
 
-export function pendingOrderStatuses(): { id: string; status: string }[] {
-  return db.prepare("select id, status from pending_order_status").all() as unknown as {
-    id: string;
-    status: string;
-  }[];
+export function pendingOrderUpdates(): { id: string; status?: string; paymentMethod?: string }[] {
+  const rows = db
+    .prepare("select id, status, payment_method from pending_order_status")
+    .all() as unknown as { id: string; status: string | null; payment_method: string | null }[];
+  return rows.map((row) => ({
+    id: row.id,
+    status: row.status ?? undefined,
+    paymentMethod: row.payment_method ?? undefined,
+  }));
 }
 
 export function clearPending() {

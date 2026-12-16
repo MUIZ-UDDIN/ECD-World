@@ -4,6 +4,26 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-16 — Online owner dashboard + worker attribution + payment methods
+
+- **Online owner dashboard** at `/owner` (website routes, works on any phone; PWA manifest + icons for
+  Add to Home Screen). Pages: Overview (revenue, profit, active orders, stock alerts, 14-day chart,
+  payment-method breakdown, recent orders, worker activity, top products, low stock), Orders (filter,
+  search, detail, update status + payment), Stock (read-only), Activity (audit trail).
+- **Owner login**: `/owner/login`, email + password (scrypt hash stored in `Setting` keys
+  `owner:email` / `owner:credential`, seeded from `.env` OWNER_EMAIL/OWNER_PASSWORD; env fallback).
+  30-day JWT cookie (`jose`, secret derived from SYNC_KEY), `src/proxy.ts` gates `/owner/*`, rate limited.
+- **Worker attribution**: product manager types their name at desktop login; saved as `workerName`;
+  sync sends `worker`; `/api/sync` diffs products and writes `ActivityLog` rows
+  (product.created/updated/deleted, order.updated); `/api/orders` logs `order.created` as "Website".
+- **Payment methods**: checkout options now Cash / Card / Online transfer; desktop order modal has
+  "Payment received by" select; sync sends `orderUpdates[{ id, status, paymentMethod }]`.
+- Desktop v1.1.0 installer rebuilt (`ECD World Manager Setup 1.1.0.exe`).
+- Verified: e2e manager "Rashid" stock 20→18 logged; order Card → owner update Cash + confirmed logged;
+  owner dashboard mobile 390px login/overview/orders/activity/stock all pass, 0px overflow.
+
+---
+
 ## 2026-12-16 — Desktop app: separate Owner and Product Manager roles
 
 - First launch asks for two PINs (owner + product manager), stored as scrypt hashes in the local

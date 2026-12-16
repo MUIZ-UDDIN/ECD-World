@@ -149,5 +149,19 @@ export async function POST(request: Request) {
     });
   }
 
+  await prisma.activityLog
+    .create({
+      data: {
+        worker: "Website",
+        action: "order.created",
+        entity: "order",
+        entityId: order.id,
+        summary: `New order ${order.reference} · ${customer.customerName} · ${
+          order.subtotal > 0 ? `₨ ${order.subtotal.toLocaleString("en-PK")}` : "quote"
+        } · ${customer.paymentMethod}`,
+      },
+    })
+    .catch(() => null);
+
   return NextResponse.json(order, { status: 201 });
 }

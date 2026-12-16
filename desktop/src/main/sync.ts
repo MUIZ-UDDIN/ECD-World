@@ -4,7 +4,7 @@ import {
   dirtyProducts,
   getSettings,
   pendingDeletes,
-  pendingOrderStatuses,
+  pendingOrderUpdates,
   setSetting,
 } from "./db";
 import type { ConnectionTest, LocalProduct, SyncResult } from "../shared/types";
@@ -60,7 +60,7 @@ export async function testConnection(): Promise<ConnectionTest> {
   }
 }
 
-export async function runSync(): Promise<SyncResult> {
+export async function runSync(worker: string): Promise<SyncResult> {
   const settings = getSettings();
   const at = new Date().toISOString();
 
@@ -70,13 +70,14 @@ export async function runSync(): Promise<SyncResult> {
 
   const dirty = dirtyProducts();
   const deletes = pendingDeletes();
-  const statuses = pendingOrderStatuses();
+  const orderUpdates = pendingOrderUpdates();
 
   const payload = {
     since: settings.lastPull || new Date(0).toISOString(),
+    worker: worker || "Product manager",
     products: dirty.map(toServerProduct),
     deletedSlugs: deletes,
-    orderStatuses: statuses,
+    orderUpdates,
   };
 
   try {
@@ -117,7 +118,7 @@ export async function runSync(): Promise<SyncResult> {
 
     return {
       ok: true,
-      pushed: dirty.length + deletes.length + statuses.length,
+      pushed: dirty.length + deletes.length + orderUpdates.length,
       orders: data.orders?.length ?? 0,
       serverTime: data.serverTime,
       at,

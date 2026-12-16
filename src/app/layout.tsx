@@ -47,6 +47,9 @@ export const metadata: Metadata = {
     description: site.description,
   },
   robots: { index: true, follow: true },
+  icons: {
+    apple: "/brand/icon-192.png",
+  },
 };
 
 export const viewport: Viewport = {

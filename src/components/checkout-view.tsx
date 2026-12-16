@@ -14,7 +14,7 @@ import { useStore } from "@/store/use-store";
 
 type Errors = Partial<Record<"name" | "phone" | "city" | "address", string>>;
 
-const paymentOptions = ["Cash on delivery", "Bank transfer"] as const;
+const paymentOptions = ["Cash", "Card", "Online transfer"] as const;
 
 export function CheckoutView({
   catalog,
