@@ -4,11 +4,14 @@ A rebuild of [ecdworld.com](https://ecdworld.com) — a Pakistan-based maker of 
 early-childhood materials. It replaces the WordPress + WooCommerce site with:
 
 1. **A Next.js storefront** (the public shop, live on Vercel + Neon Postgres)
-2. **ECD World Manager** — a Windows desktop app (Electron) the owner uses to manage products,
-   stock, orders and see sales/profit. Its data lives in a local SQLite file on the PC and syncs
-   with the website automatically.
+2. **ECD World Manager** — a Windows desktop app (Electron) the product manager uses to add products,
+   edit stock and upload photos. Its data lives in a local SQLite file on the PC and syncs with the
+   website automatically in real time.
+3. **An online owner dashboard** (`/owner`) — sales, profit, orders, stock, payments, worker activity
+   and CSV exports from any phone or browser; updates itself live.
 
-The website's old `/admin` has been removed — the desktop app is the only management surface.
+The website's old `/admin` has been removed — the owner manages the shop from `/owner`, and the
+desktop app is the product manager surface on the shop PC.
 
 ## Stack
 
@@ -16,7 +19,7 @@ The website's old `/admin` has been removed — the desktop app is the only mana
 | --- | --- |
 | Website | Next.js 16.4 (App Router) · React 19 · TypeScript · Tailwind 4 · Prisma 6 + Neon Postgres · sharp |
 | Desktop | Electron 45 · React 19 · Vite 8 · Tailwind 4 · **node:sqlite** (built into Node 24 — no native modules) · electron-builder (NSIS) |
-| Sync | `POST /api/sync` with a shared `SYNC_KEY` (Bearer) |
+| Sync | `POST /api/sync` + `GET /api/sync/ping` revision watcher with shared `SYNC_KEY` (Bearer); owner dashboard live refresh via `/api/owner/revision` |
 
 ## Website — quick start
 
@@ -41,56 +44,55 @@ npm run dev          # http://localhost:3000
 
 Generate a key: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`
 
-## Desktop app — ECD World Manager
+## Desktop app — ECD World Manager (Product Manager)
 
-Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 1.0.0.exe` (Windows x64, ~118 MB)
+Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.0.0.exe` (Windows x64, ~118 MB)
+
+The desktop app is **Product Manager only**. Everything the owner needs (dashboard, orders, profit,
+payments, stock overview, worker activity, CSV exports) lives on the online dashboard at `/owner`.
 
 ### Features
 
 | Screen | What it does |
 | --- | --- |
-| **Dashboard** | Revenue, **profit** (needs cost price), active orders, stock alerts, 14-day revenue chart, top products, recent orders |
-| **Products** | Search, paginate, add/edit/delete, price or *price on request*, **cost price**, stock count + in/out toggle, collections, published/featured flags, images (upload from PC → WebP, reorder, cover) |
-| **Orders** | Pulled from the website; filter by status, search, open detail, change status (syncs back), WhatsApp the customer |
-| **Settings** | Website URL, sync key (with show/hide), auto-sync, test connection, sync now, data folder, export backup |
+| **Products** | Search, paginate, add/edit/delete, price or *price on request*, stock count + in/out toggle, collections, published/featured flags, images (upload from PC → WebP, reorder, cover) |
+| **Sidebar** | Sync status, **Sync now**, **Change PIN**, **Sign out**, and who is signed in |
 
-### Roles & access
+### Access
 
-The app is split into two roles, each with its own PIN, set on first launch (4–8 digits, stored
-hashed with scrypt on the PC, asked again every launch; 5 wrong attempts locks for a minute).
-
-| | Owner | Product manager |
-| --- | --- | --- |
-| Dashboard (revenue, profit, stock alerts) | ✅ | — |
-| Orders (view, update status + payment method) | ✅ | — |
-| Stock (read-only list, cost prices) | ✅ | — |
-| Products add / edit / delete / stock toggle / images | — (read-only) | ✅ |
-| Settings, sync key, PINs, backup | ✅ | — |
-
-The split is enforced in the Electron **main process**, not just hidden in the UI: the manager
-session's calls to dashboard, orders and settings are rejected, the sync key is masked, and cost
-prices are stripped from the manager's product data (the existing cost is preserved when the
-manager saves). The owner's Stock page has no edit controls.
+- First launch asks for **one PIN** (4–8 digits, scrypt-hashed on the PC; asked again every launch;
+  5 wrong attempts locks for a minute).
+- Sign-in = **your name + PIN**. The name is sent with every sync (`worker`) so the owner's activity
+  feed shows who added or changed each product.
+- **Change PIN** lives in the sidebar (requires the current PIN).
+- Main process enforces everything: every IPC handler requires a signed-in session, cost prices are
+  stripped from product data (the existing cost is preserved when saving), and the sync key never
+  reaches the renderer.
+- The desktop app **no longer stores orders or customer data locally** — tables from older versions are
+  dropped on first launch. Sync URL and key are preconfigured in the build, so there is no Settings
+  screen on the shop PC.
 
 ### Offline-first sync
 
-- Products, categories and orders are stored in `%APPDATA%/ecd-world-manager/ecdworld.db` (SQLite).
-- Editing a product sets a `dirty` flag; deletions and order updates carry status + payment. Every
-  save / stock toggle / delete / order update is pushed immediately (`onSync` after the action).
-- **Realtime watcher:** while the app is open, main process pings `GET /api/sync/ping` every 3s
-  (6s when backgrounded, immediate check on window focus). The endpoint returns a cheap revision
+- Products and categories are stored in `%APPDATA%/ECD World Manager/ecdworld.db` (SQLite). No orders
+  or customer data are stored on the shop PC.
+- Editing a product or toggling stock sets a `dirty` flag; deletions are queued in `pending_deletes`.
+  Every save / stock toggle / delete is pushed immediately (`onSync` after the action).
+- Syncs are **serialized in a queue** — if a sync is already running (launch/background), a save's
+  sync runs right behind it instead of being dropped. Edits made while a sync is in flight are
+  preserved when the snapshot is applied and pushed automatically in a follow-up pass (no data loss).
+- **Realtime watcher:** while signed in, main process pings `GET /api/sync/ping` every 2.5s
+  (5s when backgrounded, immediate check on window focus). The endpoint returns a cheap revision
   fingerprint (counts + latest timestamps of orders, products, categories, activity). When the
-  website revision differs from the stored one - new website order, owner status/payment update,
-  stock decrement - the app runs a full sync right away and refreshes the open page.
-- On launch and via **Sync now** it POSTs pending changes to `/api/sync`, receives the full
-  product catalogue + any orders changed since the last pull, and replaces its local mirror.
+  website revision differs (new order → stock decrement, owner update, etc.) or local edits are
+  pending, the app runs a full sync right away and refreshes the open Products page.
+- On launch and via **Sync now** it POSTs pending changes to `/api/sync`, receives the full product
+  catalogue and replaces its local mirror (server `orders` in the response are ignored).
 - Offline: changes stay queued locally (`hasPendingChanges` makes the watcher retry); they are
   pushed within seconds of reconnecting.
 - No WebSocket server is needed (Vercel Functions are short-lived and Neon has no push channel):
-  the revision ping gives near-instant sync with zero extra hosting. Open owner dashboards poll
+  the revision ping gives near-instant sync with zero extra hosting. Owner dashboards poll
   `/api/owner/revision` every 5s and soft-refresh themselves when data changes.
-- The website is the source of truth for orders; the desktop app is the source of truth for
-  products.
 - Product photos: the desktop app uploads to `/api/sync/upload` (sharp → WebP, stored in Postgres
   `UploadedImage`), served from `/api/images/[id]`. No Blob/object storage needed.
 
@@ -98,7 +100,7 @@ manager saves). The owner's Stock page has no edit controls.
 
 The owner can check the shop from any phone or browser — no install needed:
 
-- **Login:** `/owner/login` with `OWNER_EMAIL` + `OWNER_PASSWORD` (session cookie, 30 days, rate limited).
+- **Login:** `/owner/login` with the owner email + password (scrypt hash stored in the database settings `owner:email` / `owner:credential`; session cookie, 30 days, rate limited).
 - **Overview:** revenue, profit, active orders, stock alerts, revenue chart and payment-method breakdown
   (Cash / Card / Online transfer) for the chosen range - **Last 7 / 30 / 90 days, This month, All time or a
   custom From -> To range picked from a calendar popover** - plus recent orders, worker activity feed, top
@@ -194,7 +196,7 @@ desktop/
   src/main/              Electron main: db (node:sqlite), sync, IPC, window
   src/preload/           contextBridge API (window.ecd)
   src/shared/types.ts    shared types
-  src/renderer/          React UI (Dashboard, Products, Orders, Settings)
+  src/renderer/          React UI (Products, Setup/Login, Change PIN)
   resources/icon.png     app icon
 ```
 
@@ -237,6 +239,13 @@ desktop/
   auto-refreshed 3.6s after a live order (revenue card + bell badge 1); desktop watcher (v1.2.0) pulled a
   website order automatically, pulled an owner status/payment change automatically, and showed the live
   sync toast for the manager role; 0 orders / 0 activity left behind.
+- Desktop v2.0.0 — Product Manager only (local e2e): first-run single PIN + confirm (mismatch rejected →
+  "PINs don't match."); name + PIN login (wrong PIN rejected); sidebar shows Product manager, Products,
+  Signed in as Rashid, Sync now, Change PIN, Sign out and **no** Dashboard/Orders/Settings; local SQLite
+  has only meta/categories/products/pending_deletes (no orders table); stock toggle pushed to the website;
+  Change PIN flow (old PIN rejected, new PIN works, name prefilled after sign-out). Race test: toggle off →
+  immediately on while a sync was in flight ended **in stock** on the website with both changes attributed
+  to Rashid and local `dirty=0`. Production Vercel functions run in `sin1`: full sync ~260ms, ping ~600ms.
 
 ## Open items
 

@@ -9,13 +9,11 @@ const api: EcdApi = {
     setup: (args) => ipcRenderer.invoke("auth:setup", args),
     login: (args) => ipcRenderer.invoke("auth:login", args),
     logout: () => ipcRenderer.invoke("auth:logout"),
-    changePins: (args) => ipcRenderer.invoke("auth:change-pins", args),
+    changePin: (args) => ipcRenderer.invoke("auth:change-pin", args),
   },
 
   settings: {
     get: () => ipcRenderer.invoke("settings:get"),
-    set: (patch) => ipcRenderer.invoke("settings:set", patch),
-    test: () => ipcRenderer.invoke("sync:test"),
   },
 
   sync: {
@@ -35,16 +33,8 @@ const api: EcdApi = {
     setStock: (args) => ipcRenderer.invoke("products:setStock", args),
   },
 
-  orders: {
-    list: (args) => ipcRenderer.invoke("orders:list", args),
-    update: (args) => ipcRenderer.invoke("orders:update", args),
-  },
-
-  dashboard: () => ipcRenderer.invoke("dashboard:stats"),
   categories: () => ipcRenderer.invoke("categories:list"),
   uploadImage: (args) => ipcRenderer.invoke("image:upload", args),
-  exportBackup: () => ipcRenderer.invoke("backup:export"),
-  openDataFolder: () => ipcRenderer.invoke("app:openDataFolder"),
 };
 
 contextBridge.exposeInMainWorld("ecd", api);

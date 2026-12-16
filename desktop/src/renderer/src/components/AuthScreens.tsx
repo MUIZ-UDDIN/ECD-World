@@ -1,9 +1,7 @@
 import { useState } from "react";
-import { Eye, EyeOff, Package, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff } from "lucide-react";
 import logo from "../assets/logo.png";
-import type { Role } from "../../../shared/types";
 import { Button, Spinner } from "./ui";
-import { cn } from "../lib/format";
 
 function BrandPanel() {
   return (
@@ -13,19 +11,18 @@ function BrandPanel() {
         <div>
           <p className="font-display text-xl leading-none tracking-[-0.02em]">ECD World</p>
           <p className="mt-1 text-[0.55rem] font-semibold tracking-[0.28em] text-cream/50 uppercase">
-            Manager
+            Product manager
           </p>
         </div>
       </div>
       <div>
         <p className="font-display text-[2.4rem] leading-[1.08] tracking-[-0.02em]">
-          Two roles,
+          Products,
           <br />
-          one app.
+          ready for the website.
         </p>
         <p className="mt-4 max-w-xs text-[0.86rem] leading-relaxed text-cream/60">
-          The owner sees sales, profit and stock. The product manager adds and updates products.
-          Each signs in with their own PIN.
+          Add and update products, stock and photos. Every change syncs to the shop in real time.
         </p>
       </div>
       <p className="text-[0.7rem] text-cream/40">Jutial, Gilgit-Baltistan</p>
@@ -79,18 +76,26 @@ function PinField({
 }
 
 export function SetupScreen({ onDone }: { onDone: () => void }) {
-  const [ownerPin, setOwnerPin] = useState("");
-  const [managerPin, setManagerPin] = useState("");
+  const [pin, setPin] = useState("");
+  const [confirmPin, setConfirmPin] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const submit = async () => {
     setError(null);
+    if (!/^\d{4,8}$/.test(pin)) {
+      setError("PIN must be 4 to 8 digits.");
+      return;
+    }
+    if (pin !== confirmPin) {
+      setError("PINs don't match.");
+      return;
+    }
     setSaving(true);
     try {
-      const result = await window.ecd.auth.setup({ ownerPin, managerPin });
+      const result = await window.ecd.auth.setup({ pin });
       if (!result.ok) {
-        setError(result.error ?? "Could not save the PINs.");
+        setError(result.error ?? "Could not save the PIN.");
         return;
       }
       onDone();
@@ -113,17 +118,21 @@ export function SetupScreen({ onDone }: { onDone: () => void }) {
             First-time setup
           </p>
           <h1 className="mt-2 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
-            Set up two PINs
+            Create your PIN
           </h1>
           <p className="mt-2 text-[0.86rem] leading-relaxed text-muted">
-            The <span className="font-medium text-forest">owner PIN</span> unlocks the dashboard,
-            orders, stock and profit. The <span className="font-medium text-forest">product manager PIN</span>{" "}
-            only unlocks product management. You can change both later in Settings.
+            This PIN unlocks the product manager app on this PC. You&apos;ll also enter your name at
+            sign-in so the owner can see who added or updated each product.
           </p>
 
           <div className="mt-7 space-y-4">
-            <PinField id="setup-owner" label="Owner PIN" value={ownerPin} onChange={setOwnerPin} autoFocus />
-            <PinField id="setup-manager" label="Product manager PIN" value={managerPin} onChange={setManagerPin} />
+            <PinField id="setup-pin" label="Product manager PIN" value={pin} onChange={setPin} autoFocus />
+            <PinField
+              id="setup-confirm"
+              label="Confirm PIN"
+              value={confirmPin}
+              onChange={setConfirmPin}
+            />
           </div>
 
           {error && (
@@ -134,10 +143,10 @@ export function SetupScreen({ onDone }: { onDone: () => void }) {
 
           <Button onClick={submit} disabled={saving} size="lg" className="mt-6 w-full">
             {saving && <Spinner />}
-            Save PINs
+            Save PIN
           </Button>
           <p className="mt-3 text-center text-[0.7rem] text-muted">
-            PINs are stored hashed on this PC only.
+            Stored hashed on this PC only. You can change it later from the sidebar.
           </p>
         </div>
       </div>
@@ -149,43 +158,37 @@ export function LoginScreen({
   onLoggedIn,
   defaultWorkerName = "",
 }: {
-  onLoggedIn: (role: Role) => void;
+  onLoggedIn: () => void;
   defaultWorkerName?: string;
 }) {
-  const [role, setRole] = useState<Role>("owner");
   const [pin, setPin] = useState("");
   const [name, setName] = useState(defaultWorkerName);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    if (!pin) {
-      setError("Enter your PIN.");
+    if (!name.trim()) {
+      setError("Enter your name so the owner can see who made changes.");
       return;
     }
-    if (role === "manager" && !name.trim()) {
-      setError("Enter your name so the owner can see who made changes.");
+    if (!pin) {
+      setError("Enter your PIN.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const result = await window.ecd.auth.login({ role, pin, name: name.trim() });
+      const result = await window.ecd.auth.login({ name: name.trim(), pin });
       if (!result.ok) {
         setError(result.error ?? "Incorrect PIN.");
         setPin("");
         return;
       }
-      onLoggedIn(role);
+      onLoggedIn();
     } finally {
       setBusy(false);
     }
   };
-
-  const roles: { id: Role; title: string; text: string; icon: typeof ShieldCheck }[] = [
-    { id: "owner", title: "Owner", text: "Dashboard, sales, profit, stock, orders and settings.", icon: ShieldCheck },
-    { id: "manager", title: "Product Manager", text: "Add and update products and stock levels only.", icon: Package },
-  ];
 
   return (
     <div className="flex h-full">
@@ -198,71 +201,32 @@ export function LoginScreen({
           </div>
 
           <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">
-            Sign in
+            Product manager
           </p>
           <h1 className="mt-2 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
-            Who is using the app?
+            Sign in to manage products
           </h1>
 
-          <div className="mt-6 grid grid-cols-2 gap-3">
-            {roles.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => {
-                  setRole(item.id);
-                  setError(null);
-                }}
-                aria-pressed={role === item.id}
-                className={cn(
-                  "rounded-2xl border p-4 text-left transition-all",
-                  role === item.id
-                    ? "border-forest bg-white shadow-lift"
-                    : "border-line bg-white/50 hover:border-forest/30 hover:bg-white/80",
-                )}
-              >
-                <span
-                  className={cn(
-                    "flex size-9 items-center justify-center rounded-full",
-                    role === item.id ? "bg-forest text-cream" : "bg-shell text-forest",
-                  )}
-                >
-                  <item.icon className="size-4" />
-                </span>
-                <p className="mt-3 text-[0.88rem] font-medium text-forest">{item.title}</p>
-                <p className="mt-1 text-[0.7rem] leading-snug text-muted">{item.text}</p>
-              </button>
-            ))}
+          <div className="mt-6">
+            <label htmlFor="login-name" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
+              Your name
+            </label>
+            <input
+              id="login-name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              maxLength={40}
+              autoComplete="off"
+              placeholder="e.g. Rashid"
+              className="w-full rounded-2xl border border-line bg-white/80 px-4 py-3 text-sm text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-forest focus:ring-2 focus:ring-forest/10"
+            />
+            <p className="mt-1 text-[0.68rem] text-muted">
+              Shown to the owner in the activity feed — who added or changed what.
+            </p>
           </div>
 
-          {role === "manager" && (
-            <div className="mt-5">
-              <label htmlFor="login-name" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
-                Your name
-              </label>
-              <input
-                id="login-name"
-                value={name}
-                onChange={(event) => setName(event.target.value)}
-                maxLength={40}
-                autoComplete="off"
-                placeholder="e.g. Rashid"
-                className="w-full rounded-2xl border border-line bg-white/80 px-4 py-3 text-sm text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-forest focus:ring-2 focus:ring-forest/10"
-              />
-              <p className="mt-1 text-[0.68rem] text-muted">
-                Shown to the owner in the activity feed — who added or changed what.
-              </p>
-            </div>
-          )}
-
           <div className="mt-5">
-            <PinField
-              id="login-pin"
-              label={`${role === "owner" ? "Owner" : "Product manager"} PIN`}
-              value={pin}
-              onChange={setPin}
-              autoFocus
-            />
+            <PinField id="login-pin" label="PIN" value={pin} onChange={setPin} autoFocus />
           </div>
 
           {error && (
@@ -273,10 +237,10 @@ export function LoginScreen({
 
           <Button onClick={submit} disabled={busy} size="lg" className="mt-5 w-full">
             {busy && <Spinner />}
-            Sign in as {role === "owner" ? "Owner" : "Product Manager"}
+            Sign in
           </Button>
           <p className="mt-3 text-center text-[0.7rem] text-muted">
-            You will be asked again every time the app starts.
+            Sales, orders and stock for the owner live on the online dashboard.
           </p>
         </div>
       </div>

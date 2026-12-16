@@ -4,6 +4,33 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-16 — Desktop v2.0.0: Product Manager only (Owner role removed) + sync queue/preservation fix
+
+- **Owner role removed from desktop** (owner now works from `/owner` web dashboard):
+  - Single PIN (`pin:manager`, backwards-compatible with existing role-split installs), setup screen
+    asks PIN + confirm; login asks name + PIN (worker attribution); lockout logic unchanged.
+  - Renderer reduced to `Products` only + sidebar (sync status, Sync now, Change PIN modal, Sign out,
+    signed-in name). Deleted Dashboard.tsx, Orders.tsx, Settings.tsx; removed their IPC handlers and
+    preload API (`orders`, `dashboard`, settings set/test, backup, open data folder).
+  - Local SQLite drops `orders` and `pending_order_status` tables on launch and no longer stores orders
+    from the sync snapshot; sync payload sends only products + deletedSlugs.
+  - `ChangePinModal` verifies current PIN, validates new PIN + confirm.
+  - Desktop version bumped to 2.0.0; installer `ECD World Manager Setup 2.0.0.exe`.
+- **Sync reliability fixes:**
+  - Syncs are now serialized in a queue instead of rejecting with "A sync is already running"; a save
+    during a launch/background sync runs right behind it.
+  - `applySnapshot` preserves local edits made while a sync was in flight (compares dirty rows'
+    `updated_at` against the sent payload stamps) and `performSync` loops up to 3 follow-up passes while
+    `hasPendingChanges()` is true. Fixes a data-loss race where an in-flight snapshot overwrote a quick
+    second toggle. `saveProduct` now also clears any pending delete for the same slug.
+  - Watcher intervals tightened to 2.5s focused / 5s backgrounded.
+- Verified locally: production Vercel functions in `sin1` (full sync ~260ms, ping ~600ms); PM-only flow
+  e2e (setup PIN mismatch, wrong PIN, products 51, no orders table, change PIN, old PIN rejected, new
+  PIN works); rapid toggle off→on during in-flight sync ended in stock with both activity rows and
+  `dirty=0`.
+
+---
+
 ## 2026-12-16 — Realtime sync (revision watcher) + live owner dashboard; desktop v1.2.0
 
 - **Why not WebSockets:** Vercel Functions are short-lived and Neon has no push channel; a persistent

@@ -1,33 +1,31 @@
-import { app, BrowserWindow, dialog, ipcMain, shell } from "electron";
+import { app, BrowserWindow, ipcMain, shell } from "electron";
 import path from "node:path";
 import { setPin, setupComplete, validPin, verifyPin } from "./auth";
 import {
-  dashboardStats,
   deleteProduct,
-  exportBackup,
   getCategories,
   getDbPath,
   getProduct,
   getSettings,
+  hasPendingChanges,
   initDb,
-  listOrders,
   listProducts,
   saveProduct,
-  setOrderUpdate,
   setProductStock,
   setSetting,
-  updateSettings,
 } from "./db";
-import { checkForChanges, runSync, testConnection, uploadImage } from "./sync";
-import type { OrderStatus, ProductInput, Role, SyncResult } from "../shared/types";
+import { checkForChanges, runSync, uploadImage } from "./sync";
+import type { ProductInput, SyncResult } from "../shared/types";
 
 let mainWindow: BrowserWindow | null = null;
 let watchTimer: NodeJS.Timeout | null = null;
 let watchInFlight = false;
 let syncing = false;
+let queuedSyncs = 0;
+let syncChain: Promise<void> = Promise.resolve();
 
 // In-memory session: cleared on every launch and on sign-out.
-let currentRole: Role | null = null;
+let signedIn = false;
 let failedAttempts = 0;
 let lockedUntil = 0;
 
@@ -39,31 +37,49 @@ function notify(channel: string, payload: unknown) {
   }
 }
 
-function guard(allowed: Role[]) {
-  if (!currentRole || !allowed.includes(currentRole)) {
+function guard() {
+  if (!signedIn) {
     throw new Error("Not authorised for this action.");
   }
 }
 
-/** Manager never sees cost prices; the existing value is preserved on save. */
+/** The product manager never sees cost prices; the existing value is preserved on save. */
 function stripCost<T extends { costPrice: number | null }>(product: T): T {
-  return currentRole === "manager" ? { ...product, costPrice: null } : product;
+  return { ...product, costPrice: null };
 }
 
-async function performSync(): Promise<SyncResult> {
-  if (syncing) {
-    return { ok: false, error: "A sync is already running.", pushed: 0, orders: 0, at: new Date().toISOString() };
-  }
+/**
+ * Runs syncs one after another. If a sync is in flight (launch/background),
+ * a save's request is queued right behind it instead of being dropped, so the
+ * latest local changes are always pushed as soon as the current run finishes.
+ */
+function performSync(): Promise<SyncResult> {
+  queuedSyncs += 1;
   syncing = true;
-  try {
-    const worker =
-      currentRole === "owner" ? "Owner" : getSettings().workerName || "Product manager";
-    const result = await runSync(worker);
-    notify("sync:done", result);
-    return result;
-  } finally {
-    syncing = false;
-  }
+  const run = async (): Promise<SyncResult> => {
+    try {
+      const worker = getSettings().workerName || "Product manager";
+      let result = await runSync(worker);
+      // If the manager edited something while this sync was in flight, those
+      // edits are preserved locally — push them right away.
+      let passes = 0;
+      while (result.ok && hasPendingChanges() && passes < 3) {
+        passes += 1;
+        result = await runSync(worker);
+      }
+      notify("sync:done", result);
+      return result;
+    } finally {
+      queuedSyncs = Math.max(0, queuedSyncs - 1);
+      if (queuedSyncs === 0) syncing = false;
+    }
+  };
+  const next = syncChain.then(run, run);
+  syncChain = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
 }
 
 function stopWatcher() {
@@ -75,14 +91,14 @@ function stopWatcher() {
 
 function watchDelay() {
   // Focused app feels instant; backgrounded app still syncs within a few seconds.
-  if (!mainWindow || mainWindow.isDestroyed()) return 6_000;
-  return mainWindow.isFocused() ? 3_000 : 6_000;
+  if (!mainWindow || mainWindow.isDestroyed()) return 5_000;
+  return mainWindow.isFocused() ? 2_500 : 5_000;
 }
 
 function scheduleAutoSync(delay?: number) {
   stopWatcher();
   const settings = getSettings();
-  if (!settings.autoSync || !settings.syncKey || !currentRole) return;
+  if (!settings.autoSync || !settings.syncKey || !signedIn) return;
   watchTimer = setTimeout(() => void watchTick(), delay ?? watchDelay());
 }
 
@@ -95,10 +111,10 @@ async function watchTick() {
   watchInFlight = true;
   try {
     const settings = getSettings();
-    if (!settings.autoSync || !settings.syncKey || !currentRole) return;
+    if (!settings.autoSync || !settings.syncKey || !signedIn) return;
     if (!syncing) {
       const check = await checkForChanges();
-      if (check.changed && !syncing && currentRole) {
+      if (check.changed && !syncing && signedIn) {
         await performSync();
       }
     }
@@ -108,11 +124,11 @@ async function watchTick() {
   }
 }
 
-/** Wake the watcher early (window focus, login, settings change). */
+/** Wake the watcher early (window focus, login). */
 function pokeWatcher(delay = 250) {
   if (watchInFlight) return;
   const settings = getSettings();
-  if (!settings.autoSync || !settings.syncKey || !currentRole) return;
+  if (!settings.autoSync || !settings.syncKey || !signedIn) return;
   scheduleAutoSync(delay);
 }
 
@@ -165,33 +181,27 @@ function registerIpc() {
 
   /* ----------------------------------------------------------------- auth --- */
 
-  ipcMain.handle("auth:status", () => ({ setupComplete: setupComplete(), role: currentRole }));
+  ipcMain.handle("auth:status", () => ({ setupComplete: setupComplete(), signedIn }));
 
-  ipcMain.handle("auth:setup", (_event, args: { ownerPin?: string; managerPin?: string }) => {
+  ipcMain.handle("auth:setup", (_event, args: { pin?: string }) => {
     if (setupComplete()) return { ok: false, error: "Access is already set up." };
-    const ownerPin = String(args?.ownerPin ?? "");
-    const managerPin = String(args?.managerPin ?? "");
-    if (!validPin(ownerPin) || !validPin(managerPin)) {
-      return { ok: false, error: "PINs must be 4 to 8 digits." };
-    }
-    if (ownerPin === managerPin) {
-      return { ok: false, error: "Use a different PIN for each role." };
-    }
-    setPin("owner", ownerPin);
-    setPin("manager", managerPin);
+    const pin = String(args?.pin ?? "");
+    if (!validPin(pin)) return { ok: false, error: "PIN must be 4 to 8 digits." };
+    setPin(pin);
     return { ok: true };
   });
 
-  ipcMain.handle("auth:login", (_event, args: { role?: Role; pin?: string; name?: string }) => {
-    const role: Role = args?.role === "owner" ? "owner" : "manager";
+  ipcMain.handle("auth:login", (_event, args: { pin?: string; name?: string }) => {
     const pin = String(args?.pin ?? "");
+    const name = String(args?.name ?? "").trim().slice(0, 40);
     if (Date.now() < lockedUntil) {
       return {
         ok: false,
         error: `Too many attempts. Try again in ${Math.ceil((lockedUntil - Date.now()) / 1000)}s.`,
       };
     }
-    if (!verifyPin(role, pin)) {
+    if (!name) return { ok: false, error: "Enter your name." };
+    if (!verifyPin(pin)) {
       failedAttempts += 1;
       if (failedAttempts >= 5) {
         failedAttempts = 0;
@@ -201,139 +211,80 @@ function registerIpc() {
       return { ok: false, error: "Incorrect PIN." };
     }
     failedAttempts = 0;
-    currentRole = role;
-    if (role === "manager") {
-      const name = String(args?.name ?? "").trim().slice(0, 40);
-      if (name) setSetting("workerName", name);
-    }
+    signedIn = true;
+    setSetting("workerName", name);
     scheduleAutoSync(300);
-    return { ok: true, role };
+    return { ok: true };
   });
 
   ipcMain.handle("auth:logout", () => {
-    currentRole = null;
+    signedIn = false;
     stopWatcher();
   });
 
-  ipcMain.handle("auth:change-pins", (_event, args: { ownerPin?: string; managerPin?: string }) => {
-    if (currentRole !== "owner") return { ok: false, error: "Only the owner can change PINs." };
-    const ownerPin = args?.ownerPin ? String(args.ownerPin) : "";
-    const managerPin = args?.managerPin ? String(args.managerPin) : "";
-    if (!ownerPin && !managerPin) return { ok: false, error: "Enter a new PIN first." };
-    if (ownerPin && !validPin(ownerPin)) return { ok: false, error: "Owner PIN must be 4 to 8 digits." };
-    if (managerPin && !validPin(managerPin)) return { ok: false, error: "Manager PIN must be 4 to 8 digits." };
-    if (ownerPin) setPin("owner", ownerPin);
-    if (managerPin) setPin("manager", managerPin);
+  ipcMain.handle("auth:change-pin", (_event, args: { currentPin?: string; newPin?: string }) => {
+    guard();
+    const currentPin = String(args?.currentPin ?? "");
+    const newPin = String(args?.newPin ?? "");
+    if (!verifyPin(currentPin)) return { ok: false, error: "Current PIN is incorrect." };
+    if (!validPin(newPin)) return { ok: false, error: "New PIN must be 4 to 8 digits." };
+    setPin(newPin);
     return { ok: true };
   });
 
   /* -------------------------------------------------------------- settings --- */
 
   ipcMain.handle("settings:get", () => {
-    const settings = getSettings();
-    // The manager (and the login screen) never sees the sync key.
-    return currentRole === "owner" ? settings : { ...settings, syncKey: "" };
-  });
-
-  ipcMain.handle("settings:set", (_event, patch) => {
-    guard(["owner"]);
-    const next = updateSettings(patch ?? {});
-    scheduleAutoSync(300);
-    return next;
-  });
-
-  ipcMain.handle("sync:test", (_event) => {
-    guard(["owner"]);
-    return testConnection();
+    // The renderer never needs the sync key.
+    return { ...getSettings(), syncKey: "" };
   });
 
   ipcMain.handle("sync:run", () => {
-    guard(["owner", "manager"]);
+    guard();
     return performSync();
   });
 
   /* -------------------------------------------------------------- products --- */
 
   ipcMain.handle("products:list", (_event, args) => {
-    guard(["owner", "manager"]);
+    guard();
     const result = listProducts(args ?? {});
     return { ...result, items: result.items.map(stripCost) };
   });
 
   ipcMain.handle("products:get", (_event, slug: string) => {
-    guard(["owner", "manager"]);
+    guard();
     const product = getProduct(slug);
     return product ? stripCost(product) : null;
   });
 
   ipcMain.handle("products:save", (_event, product: ProductInput) => {
-    guard(["manager"]);
+    guard();
     const existing =
       getProduct(product.slug) ??
       (product.originalSlug ? getProduct(product.originalSlug) : null);
-    // The manager form does not include cost price — keep what the owner had set.
+    // The product form does not include cost price — keep what the owner set.
     return saveProduct({ ...product, costPrice: existing ? existing.costPrice : null });
   });
 
   ipcMain.handle("products:delete", (_event, slug: string) => {
-    guard(["manager"]);
+    guard();
     deleteProduct(slug);
   });
 
   ipcMain.handle("products:setStock", (_event, args: { slug: string; inStock: boolean }) => {
-    guard(["manager"]);
+    guard();
     setProductStock(args.slug, args.inStock);
   });
 
-  /* ---------------------------------------------------------------- orders --- */
-
-  ipcMain.handle("orders:list", (_event, args) => {
-    guard(["owner"]);
-    return listOrders(args ?? {});
-  });
-
-  ipcMain.handle("orders:update", (_event, args: { id: string; status: OrderStatus; paymentMethod: string }) => {
-    guard(["owner"]);
-    setOrderUpdate(args.id, args.status, String(args.paymentMethod || "Cash"));
-  });
-
-  /* ------------------------------------------------------------- dashboard --- */
-
-  ipcMain.handle("dashboard:stats", () => {
-    guard(["owner"]);
-    return dashboardStats();
-  });
-
   ipcMain.handle("categories:list", () => {
-    guard(["owner", "manager"]);
+    guard();
     return getCategories();
   });
 
   ipcMain.handle("image:upload", (_event, args: { name: string; type: string; base64: string }) => {
-    guard(["manager"]);
+    guard();
     return uploadImage(args);
-  });
-
-  ipcMain.handle("backup:export", async () => {
-    guard(["owner"]);
-    if (!mainWindow) return { ok: false, error: "No window" };
-    const result = await dialog.showSaveDialog(mainWindow, {
-      title: "Export backup",
-      defaultPath: `ecdworld-backup-${new Date().toISOString().slice(0, 10)}.db`,
-      filters: [{ name: "SQLite database", extensions: ["db"] }],
-    });
-    if (result.canceled || !result.filePath) return { ok: false, error: "cancelled" };
-    try {
-      await exportBackup(result.filePath);
-      return { ok: true, path: result.filePath };
-    } catch (error) {
-      return { ok: false, error: error instanceof Error ? error.message : "Backup failed" };
-    }
-  });
-
-  ipcMain.handle("app:openDataFolder", () => {
-    guard(["owner"]);
-    return shell.openPath(app.getPath("userData"));
   });
 }
 

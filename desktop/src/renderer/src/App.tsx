@@ -2,42 +2,27 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   CircleAlert,
-  LayoutDashboard,
+  KeyRound,
   LogOut,
   Package,
   RefreshCw,
-  Settings as SettingsIcon,
-  ShoppingBag,
 } from "lucide-react";
 import logo from "./assets/logo.png";
 import type { AuthStatus, Settings, SyncResult } from "../../shared/types";
-import Dashboard, { type Page } from "./pages/Dashboard";
 import Products from "./pages/Products";
-import Orders from "./pages/Orders";
-import SettingsPage from "./pages/Settings";
 import { LoginScreen, SetupScreen } from "./components/AuthScreens";
+import ChangePinModal from "./components/ChangePinModal";
 import { Spinner } from "./components/ui";
 import { cn, timeAgo } from "./lib/format";
-
-const OWNER_NAV: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
-  { id: "orders", label: "Orders", icon: ShoppingBag },
-  { id: "products", label: "Stock", icon: Package },
-  { id: "settings", label: "Settings", icon: SettingsIcon },
-];
-
-const MANAGER_NAV: { id: Page; label: string; icon: typeof LayoutDashboard }[] = [
-  { id: "products", label: "Products", icon: Package },
-];
 
 const DEFAULT_URL = "https://ecd-world.vercel.app";
 
 export default function App() {
   const [auth, setAuth] = useState<AuthStatus | null>(null);
-  const [page, setPage] = useState<Page>("dashboard");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [syncing, setSyncing] = useState(false);
+  const [pinOpen, setPinOpen] = useState(false);
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -66,14 +51,11 @@ export default function App() {
       void reloadSettings();
       setRefreshKey((key) => key + 1);
       if (result.ok) {
-        const parts: string[] = [];
-        if (result.pushed > 0) {
-          parts.push(`${result.pushed} change${result.pushed === 1 ? "" : "s"} pushed`);
-        }
-        if (result.orders > 0) {
-          parts.push(`${result.orders} order${result.orders === 1 ? "" : "s"} updated`);
-        }
-        showToast(parts.length > 0 ? `Synced · ${parts.join(" · ")}` : "Everything is up to date.");
+        showToast(
+          result.pushed > 0
+            ? `Synced · ${result.pushed} change${result.pushed === 1 ? "" : "s"} pushed`
+            : "Synced with website.",
+        );
       } else if (result.error) {
         showToast(result.error, "err");
       }
@@ -90,7 +72,6 @@ export default function App() {
     }
   }, []);
 
-  // ---------- gating: setup → login → role-specific app ----------
   if (!auth) {
     return (
       <div className="flex h-full items-center justify-center bg-cream text-sm text-muted">
@@ -103,13 +84,12 @@ export default function App() {
     return <SetupScreen onDone={() => void reloadAuth()} />;
   }
 
-  if (!auth.role) {
+  if (!auth.signedIn) {
     return (
       <LoginScreen
         defaultWorkerName={settings?.workerName ?? ""}
-        onLoggedIn={(role) => {
-          setAuth({ setupComplete: true, role });
-          setPage(role === "owner" ? "dashboard" : "products");
+        onLoggedIn={() => {
+          setAuth({ setupComplete: true, signedIn: true });
           void reloadSettings();
           setRefreshKey((key) => key + 1);
         }}
@@ -117,16 +97,13 @@ export default function App() {
     );
   }
 
-  const role = auth.role;
-  const nav = role === "owner" ? OWNER_NAV : MANAGER_NAV;
   const serverUrl = settings?.serverUrl ?? DEFAULT_URL;
-  const connected = Boolean(settings?.syncKey);
+  const workerName = settings?.workerName ?? "";
 
   const signOut = async () => {
     await window.ecd.auth.logout();
-    setAuth({ setupComplete: true, role: null });
-    setSettings(null);
-    setPage("dashboard");
+    setAuth({ setupComplete: true, signedIn: false });
+    void reloadSettings();
   };
 
   return (
@@ -136,34 +113,22 @@ export default function App() {
           <img src={logo} alt="" className="size-9 rounded-full object-cover" />
           <div>
             <p className="font-display text-lg leading-none tracking-[-0.02em] text-cream">ECD</p>
-            <p
-              className={cn(
-                "mt-1 text-[0.48rem] font-semibold tracking-[0.22em] uppercase",
-                role === "owner" ? "text-amber-200/80" : "text-sage",
-              )}
-            >
-              {role === "owner" ? "Owner" : "Product manager"}
+            <p className="mt-1 text-[0.48rem] font-semibold tracking-[0.22em] text-sage uppercase">
+              Product manager
             </p>
           </div>
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-2">
-          {nav.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => setPage(item.id)}
-              className={cn(
-                "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[0.84rem] font-medium transition-colors",
-                page === item.id
-                  ? "bg-cream/12 text-cream"
-                  : "text-cream/60 hover:bg-cream/8 hover:text-cream",
-              )}
-            >
-              <item.icon className="size-4" aria-hidden />
-              {item.label}
-            </button>
-          ))}
+          <div className="flex w-full items-center gap-2.5 rounded-xl bg-cream/12 px-3 py-2.5 text-[0.84rem] font-medium text-cream">
+            <Package className="size-4" aria-hidden />
+            Products
+          </div>
+          {workerName && (
+            <p className="px-3 pt-3 text-[0.68rem] leading-relaxed text-cream/45">
+              Signed in as <span className="font-medium text-cream/75">{workerName}</span>
+            </p>
+          )}
         </nav>
 
         <div className="border-t border-cream/10 p-3">
@@ -171,11 +136,11 @@ export default function App() {
             <span
               className={cn(
                 "size-1.5 rounded-full",
-                !connected && role === "owner"
-                  ? "bg-clay"
-                  : syncing
-                    ? "animate-pulse bg-amber-300"
-                    : "bg-sage",
+                syncing
+                  ? "animate-pulse bg-amber-300"
+                  : settings?.lastSyncAt
+                    ? "bg-sage"
+                    : "bg-cream/30",
               )}
             />
             <p className="truncate text-[0.68rem] text-cream/55">
@@ -197,8 +162,16 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => void signOut()}
+            onClick={() => setPinOpen(true)}
             className="mt-1 flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-[0.76rem] text-cream/55 transition-colors hover:bg-cream/8 hover:text-cream"
+          >
+            <KeyRound className="size-3.5" />
+            Change PIN
+          </button>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-[0.76rem] text-cream/55 transition-colors hover:bg-cream/8 hover:text-cream"
           >
             <LogOut className="size-3.5" />
             Sign out
@@ -207,55 +180,24 @@ export default function App() {
       </aside>
 
       <main className="h-full min-w-0 flex-1 overflow-y-auto bg-cream">
-        {role === "owner" && page === "dashboard" && (
-          <Dashboard
-            refreshKey={refreshKey}
-            onNavigate={setPage}
-            lastSyncAt={settings?.lastSyncAt ?? ""}
-          />
-        )}
-        {role === "owner" && page === "orders" && (
-          <Orders
-            refreshKey={refreshKey}
-            onToast={(message) => showToast(message)}
-            onSync={() => void syncNow()}
-          />
-        )}
-        {role === "owner" && page === "products" && (
-          <Products
-            mode="view"
-            showCost
-            serverUrl={serverUrl}
-            refreshKey={refreshKey}
-            onChanged={() => setRefreshKey((key) => key + 1)}
-            onToast={(message) => showToast(message)}
-            onSync={() => void syncNow()}
-          />
-        )}
-        {role === "owner" && page === "settings" &&
-          (settings ? (
-            <SettingsPage
-              settings={settings}
-              syncing={syncing}
-              onSettingsChanged={setSettings}
-              onToast={(message) => showToast(message)}
-              onSync={() => void syncNow()}
-            />
-          ) : (
-            <div className="p-10 text-sm text-muted">Loading…</div>
-          ))}
-        {role === "manager" && page === "products" && (
-          <Products
-            mode="manage"
-            showCost={false}
-            serverUrl={serverUrl}
-            refreshKey={refreshKey}
-            onChanged={() => setRefreshKey((key) => key + 1)}
-            onToast={(message) => showToast(message)}
-            onSync={() => void syncNow()}
-          />
-        )}
+        <Products
+          serverUrl={serverUrl}
+          refreshKey={refreshKey}
+          onChanged={() => setRefreshKey((key) => key + 1)}
+          onToast={(message) => showToast(message)}
+          onSync={() => void syncNow()}
+        />
       </main>
+
+      {pinOpen && (
+        <ChangePinModal
+          onClose={() => setPinOpen(false)}
+          onDone={(message) => {
+            setPinOpen(false);
+            showToast(message);
+          }}
+        />
+      )}
 
       {toast && (
         <div

@@ -1,19 +1,13 @@
 import {
   applySnapshot,
-  clearPending,
   dirtyProducts,
   getSetting,
   getSettings,
   hasPendingChanges,
   pendingDeletes,
-  pendingOrderUpdates,
   setSetting,
 } from "./db";
-import type { ConnectionTest, LocalProduct, SyncResult } from "../shared/types";
-
-function serverBase() {
-  return getSettings().serverUrl.replace(/\/+$/, "");
-}
+import type { LocalProduct, SyncResult } from "../shared/types";
 
 function toServerProduct(product: LocalProduct) {
   return {
@@ -34,32 +28,6 @@ function toServerProduct(product: LocalProduct) {
     categories: product.categories,
     images: product.images,
   };
-}
-
-export async function testConnection(): Promise<ConnectionTest> {
-  const { syncKey, serverUrl } = getSettings();
-  if (!syncKey) return { ok: false, error: "Add your sync key in Settings first." };
-
-  try {
-    const response = await fetch(`${serverUrl.replace(/\/+$/, "")}/api/sync`, {
-      headers: { Authorization: `Bearer ${syncKey}` },
-      signal: AbortSignal.timeout(20000),
-    });
-    const data = (await response.json().catch(() => ({}))) as {
-      counts?: { products: number; orders: number; categories: number };
-      serverTime?: string;
-      error?: string;
-    };
-    if (response.status === 401) {
-      return { ok: false, error: "The sync key was rejected. Check it in Settings." };
-    }
-    if (!response.ok) {
-      return { ok: false, error: data.error ?? `Server responded with ${response.status}.` };
-    }
-    return { ok: true, counts: data.counts, serverTime: data.serverTime };
-  } catch {
-    return { ok: false, error: "Could not reach the website. Check the URL and your connection." };
-  }
 }
 
 /**
@@ -93,19 +61,19 @@ export async function runSync(worker: string): Promise<SyncResult> {
   const at = new Date().toISOString();
 
   if (!settings.syncKey) {
-    return { ok: false, error: "Sync key missing — add it in Settings.", pushed: 0, orders: 0, at };
+    return { ok: false, error: "Sync key missing — reinstall the app.", pushed: 0, at };
   }
 
   const dirty = dirtyProducts();
   const deletes = pendingDeletes();
-  const orderUpdates = pendingOrderUpdates();
+  const productStamps: Record<string, string> = {};
+  for (const product of dirty) productStamps[product.slug] = product.updatedAt;
 
   const payload = {
     since: settings.lastPull || new Date(0).toISOString(),
     worker: worker || "Product manager",
     products: dirty.map(toServerProduct),
     deletedSlugs: deletes,
-    orderUpdates,
   };
 
   try {
@@ -125,31 +93,27 @@ export async function runSync(worker: string): Promise<SyncResult> {
       revision?: string;
       products?: unknown[];
       categories?: unknown[];
-      orders?: unknown[];
     };
 
     if (response.status === 401) {
-      return { ok: false, error: "The sync key was rejected.", pushed: 0, orders: 0, at };
+      return { ok: false, error: "The sync key was rejected.", pushed: 0, at };
     }
     if (!response.ok) {
       return {
         ok: false,
         error: data.error ?? `Server responded with ${response.status}.`,
         pushed: 0,
-        orders: 0,
         at,
       };
     }
 
-    applySnapshot(data as Parameters<typeof applySnapshot>[0]);
-    clearPending();
+    applySnapshot(data as Parameters<typeof applySnapshot>[0], { productStamps, deletedSlugs: deletes });
     setSetting("lastSyncAt", new Date().toISOString());
     if (data.revision) setSetting("lastRevision", data.revision);
 
     return {
       ok: true,
-      pushed: dirty.length + deletes.length + orderUpdates.length,
-      orders: data.orders?.length ?? 0,
+      pushed: dirty.length + deletes.length,
       serverTime: data.serverTime,
       at,
     };
@@ -161,7 +125,6 @@ export async function runSync(worker: string): Promise<SyncResult> {
           ? "The website took too long to respond."
           : "You appear to be offline. Changes are saved locally and will sync later.",
       pushed: 0,
-      orders: 0,
       at,
     };
   }
@@ -177,7 +140,7 @@ export async function uploadImage({
   base64: string;
 }): Promise<{ url: string }> {
   const { syncKey, serverUrl } = getSettings();
-  if (!syncKey) throw new Error("Add your sync key in Settings first.");
+  if (!syncKey) throw new Error("Sync key missing — reinstall the app.");
 
   const bytes = Buffer.from(base64, "base64");
   const form = new FormData();
