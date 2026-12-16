@@ -4,6 +4,27 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-16 — Owner dashboard v3: custom date range, bell dropdown, branded orders filter, custom CSV dates
+
+- **Custom range:** `owner-stats.ts` now parses `?from=YYYY-MM-DD&to=YYYY-MM-DD` (or `?range=custom`) into a
+  custom selection with daily (<=31 days), weekly (<=183 days) or monthly buckets; reversed dates swap,
+  partial params fall back to 30 days. `CustomRangePicker` pill opens a brand popover with From/To date
+  inputs and Apply; it sits after the preset pills and highlights forest when active.
+- **Orders mobile filter:** replaced the native select with a custom brand-styled listbox (`orders-filter.tsx`):
+  forest active option with check mark, rounded white panel, click-outside/Escape, URL keeps `q`.
+- **Bell dropdown:** `owner-bell.tsx` now opens a popover (full-width under header on mobile, anchored on
+  desktop) with the 5 most recent activities from `getOwnerRecentActivity`, a forest **See more** button
+  to `/owner/activity`, and marks notifications seen when opened.
+- **CSV custom dates:** `ExportMenu` is now a download form: report picker, Current range vs Custom dates
+  toggle, From/To date inputs, **Download CSV** (triggers `/api/owner/export`). Export route reads
+  `from`/`to` with `until` filtering across summary, revenue, orders, payments, products; custom filename
+  `ecd-<type>-custom-<from>_to_<to>-<date>.csv`; orders export still defaults to all time when no range.
+- Verified locally: bell dropdown → See more; custom range 60→10 days shows Rs 800 / 1 order / weekly chart;
+  250-day range monthly; export custom weekly CSV downloaded; custom orders export 1 row (Cash only);
+  orders listbox filters Delivered → 2 orders; 0px mobile overflow.
+
+---
+
 ## 2026-12-16 — Owner dashboard UX upgrades (floating nav, bell, date range, CSV exports)
 
 - **Floating nav:** `owner-nav.tsx` is now a fixed bottom-centre pill (brand forest active pill, backdrop

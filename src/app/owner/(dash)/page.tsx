@@ -1,25 +1,42 @@
 import Link from "next/link";
 import { ArrowUpRight, Banknote, ClipboardList, History, PackageX, TrendingUp } from "lucide-react";
+import { CustomRangePicker } from "@/components/owner/custom-range-picker";
 import { ExportMenu } from "@/components/owner/export-menu";
 import { PaymentPill, StatCard, StatusPill } from "@/components/owner/ui";
 import { formatPrice, timeAgo } from "@/lib/owner-format";
-import { getOwnerDashboard, parseRange, RANGE_OPTIONS } from "@/lib/owner-stats";
+import { getOwnerDashboard, parseRangeSelection, RANGE_OPTIONS } from "@/lib/owner-stats";
 
 export const dynamic = "force-dynamic";
+
+function shortLabelFor(day: { key: string; label: string }) {
+  if (day.key.length === 10) return day.label.split(" ")[0];
+  if (/^c\d+-/.test(day.key)) return day.label.split(" ")[0];
+  return day.label;
+}
 
 export default async function OwnerDashboardPage({
   searchParams,
 }: {
-  searchParams: Promise<{ range?: string }>;
+  searchParams: Promise<{ range?: string; from?: string; to?: string }>;
 }) {
-  const { range: rangeParam } = await searchParams;
-  const range = parseRange(rangeParam);
-  const stats = await getOwnerDashboard(range);
+  const params = await searchParams;
+  const selection = parseRangeSelection(params);
+  const stats = await getOwnerDashboard(selection);
   const max = Math.max(...stats.series.map((day) => day.revenue), 1);
   const alerts = stats.outOfStock + stats.lowStockCount;
   const seriesTotal = stats.series.reduce((sum, day) => sum + day.revenue, 0);
-  const tailCount = stats.series.length;
-  const labelStep = tailCount <= 12 ? 1 : 5;
+  const longestLabel = stats.series.reduce(
+    (maxLen, day) => Math.max(maxLen, shortLabelFor(day).length),
+    0,
+  );
+  const labelStep =
+    stats.series.length <= 7
+      ? 1
+      : stats.series.length <= 12
+        ? longestLabel >= 5
+          ? 2
+          : 1
+        : Math.ceil(stats.series.length / 6);
 
   return (
     <div>
@@ -35,12 +52,19 @@ export default async function OwnerDashboardPage({
             Live from your website — every order, payment and stock change as it happens.
           </p>
         </div>
-        <ExportMenu range={range} />
+        <ExportMenu
+          selection={{
+            key: selection.key,
+            label: selection.label,
+            from: selection.from,
+            to: selection.to,
+          }}
+        />
       </div>
 
       <div className="mt-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Date range">
         {RANGE_OPTIONS.map((option) => {
-          const active = option.key === range;
+          const active = option.key === selection.key;
           return (
             <Link
               key={option.key}
@@ -57,6 +81,11 @@ export default async function OwnerDashboardPage({
             </Link>
           );
         })}
+        <CustomRangePicker
+          from={selection.key === "custom" ? selection.from : undefined}
+          to={selection.key === "custom" ? selection.to : undefined}
+          active={selection.key === "custom"}
+        />
       </div>
 
       <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
@@ -82,7 +111,9 @@ export default async function OwnerDashboardPage({
         <StatCard
           label="Active orders"
           value={String(stats.activeOrders)}
-          hint={`${stats.rangeOrders} ${stats.rangeOrders === 1 ? "order" : "orders"} in ${stats.range.label.toLowerCase()}`}
+          hint={`${stats.rangeOrders} ${stats.rangeOrders === 1 ? "order" : "orders"} in ${
+            stats.range.key === "custom" ? "this range" : stats.range.label.toLowerCase()
+          }`}
           icon={<ClipboardList className="size-4 text-forest" />}
         />
         <StatCard
@@ -106,8 +137,7 @@ export default async function OwnerDashboardPage({
             {stats.series.map((day, index) => {
               const showLabel =
                 index % labelStep === 0 || index === stats.series.length - 1;
-              const shortLabel =
-                day.key.length === 10 ? day.label.split(" ")[0] : day.label;
+              const shortLabel = shortLabelFor(day);
               return (
                 <div
                   key={day.date}

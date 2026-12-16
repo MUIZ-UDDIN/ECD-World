@@ -91,18 +91,21 @@ The owner can check the shop from any phone or browser — no install needed:
 
 - **Login:** `/owner/login` with `OWNER_EMAIL` + `OWNER_PASSWORD` (session cookie, 30 days, rate limited).
 - **Overview:** revenue, profit, active orders, stock alerts, revenue chart and payment-method breakdown
-  (Cash / Card / Online transfer) for the chosen range - **Last 7 / 30 / 90 days, This month, All time** -
-  plus recent orders, worker activity feed, top products, low stock.
-- **Orders:** filter by status (pills on desktop, dropdown on mobile), search, open an order, change status
-  and payment method (logged as "Owner").
+  (Cash / Card / Online transfer) for the chosen range - **Last 7 / 30 / 90 days, This month, All time or a
+  custom From -> To range picked from a calendar popover** - plus recent orders, worker activity feed, top
+  products, low stock. Custom ranges chart daily (<=31 days), weekly (<=183 days) or monthly.
+- **Orders:** filter by status (pills on desktop, a brand-styled dropdown menu on mobile), search, open an
+  order, change status and payment method (logged as "Owner").
 - **Stock:** read-only list with stock levels and cost prices.
 - **Activity:** full audit trail of every product edit/delete and order update from the desktop app, plus
-  new website orders. A **notification bell** in the header shows the number of unseen activity entries
-  and clears when Activity is opened (`owner:activitySeenAt` setting).
+  new website orders. The header **notification bell** shows the unseen count, opens a dropdown with the
+  5 most recent activities and a **See more** button to the Activity page; opening it marks notifications
+  seen (`owner:activitySeenAt` setting).
 - **Floating pill navigation** (fixed bottom centre, PWA-safe area aware) on mobile and desktop.
-- **CSV export:** Export menu on Overview (summary report, revenue by period, orders, payment methods, top
-  products, stock, activity) plus Export CSV buttons on Orders (respects status/search), Stock (respects
-  search) and Activity. Served by `GET /api/owner/export?type=...&range=...&status=...&q=...` (session-gated,
+- **CSV export:** Export menu on Overview lets you pick the report (summary, revenue by period, orders,
+  payment methods, top products, stock, activity), choose **Current range or Custom From -> To dates** and
+  Download CSV. Export CSV buttons on Orders (respects status/search), Stock (respects search) and Activity.
+  Served by `GET /api/owner/export?type=...&range=...&from=...&to=...&status=...&q=...` (session-gated,
   UTF-8 BOM for Excel).
 - **Installable:** `app/manifest.ts` + icons - on a phone use "Add to Home Screen" to get an app icon and full-screen PWA.
 
@@ -207,6 +210,11 @@ desktop/
   2,350 (30d) / 3,150 (90d) / 4,150 (all); payment split; bell unseen badge 1 → cleared on Activity →
   1 after new order; orders status dropdown on mobile (pills hidden) and pills on desktop; CSV exports
   summary/revenue/orders/payments/products/stock/activity all 200 with correct rows and filters; unauth 401.
+- Owner dashboard v3 (local e2e): bell dropdown shows recent activities + See more → Activity and clears
+  badge; custom From/To calendar range (weekly chart 800 only Oct 17–Dec 6, monthly for 250 days, reversed
+  dates swap, missing date falls back to 30d); Export CSV custom dates download (`ecd-revenue-custom-...csv`
+  with filtered rows, summary/payments/products/orders honour from/to); orders mobile filter is a branded
+  listbox (0 native selects, 7 options, Delivered filters to 2 orders, 0px overflow).
 - Packaged `win-unpacked` app launches cleanly (installer rebuilt as v1.1.0).
 
 ## Open items

@@ -1,7 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { isOwner } from "@/lib/owner-auth";
-import { buildBuckets, parseRange, RANGE_OPTIONS } from "@/lib/owner-stats";
+import { buildBuckets, parseRangeSelection } from "@/lib/owner-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -43,13 +43,31 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const type = url.searchParams.get("type") ?? "summary";
-  const range = parseRange(
-    url.searchParams.get("range") ?? (type === "orders" ? "all" : undefined),
-  );
-  const { buckets, since } = buildBuckets(range);
-  const rangeLabel = RANGE_OPTIONS.find((option) => option.key === range)?.label ?? range;
-  const createdAt = since ? { gte: since } : undefined;
-  const filenameRange = range === "all" ? "all-time" : range;
+  const rangeParam = url.searchParams.get("range") ?? undefined;
+  const fromParam = url.searchParams.get("from") ?? undefined;
+  const toParam = url.searchParams.get("to") ?? undefined;
+  const customRequested = Boolean(fromParam && toParam);
+  const fallback = type === "orders" && !rangeParam && !customRequested ? "all" : undefined;
+  const selection = parseRangeSelection({
+    range: rangeParam ?? fallback,
+    from: fromParam,
+    to: toParam,
+  });
+  const { buckets, since, until } = buildBuckets(selection);
+  const rangeLabel = selection.label;
+  const createdAt =
+    since || until
+      ? {
+          ...(since ? { gte: since } : {}),
+          ...(until ? { lt: until } : {}),
+        }
+      : undefined;
+  const filenameRange =
+    selection.key === "custom"
+      ? `custom-${selection.from}_to_${selection.to}`
+      : selection.key === "all"
+        ? "all-time"
+        : selection.key;
   const filename = `ecd-${type}-${filenameRange}-${localDate(new Date())}.csv`;
 
   if (type === "revenue") {

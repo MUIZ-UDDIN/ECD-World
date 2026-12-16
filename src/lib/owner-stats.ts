@@ -1,12 +1,13 @@
 import "server-only";
 
 import { prisma } from "@/lib/db";
+import { timeAgo } from "@/lib/owner-format";
 
 const ACTIVE_STATUSES = new Set(["new", "confirmed", "packed", "shipped"]);
 
-export type RangeKey = "7d" | "30d" | "90d" | "month" | "all";
+export type RangeKey = "7d" | "30d" | "90d" | "month" | "all" | "custom";
 
-export const RANGE_OPTIONS: { key: RangeKey; label: string; short: string }[] = [
+export const RANGE_OPTIONS: { key: Exclude<RangeKey, "custom">; label: string; short: string }[] = [
   { key: "7d", label: "Last 7 days", short: "7D" },
   { key: "30d", label: "Last 30 days", short: "30D" },
   { key: "90d", label: "Last 90 days", short: "90D" },
@@ -14,15 +15,40 @@ export const RANGE_OPTIONS: { key: RangeKey; label: string; short: string }[] = 
   { key: "all", label: "All time", short: "All" },
 ];
 
-export function parseRange(input?: string): RangeKey {
-  return RANGE_OPTIONS.some((option) => option.key === input) ? (input as RangeKey) : "30d";
+export type RangeSelection = {
+  key: RangeKey;
+  label: string;
+  /** YYYY-MM-DD, only for custom ranges */
+  from?: string;
+  to?: string;
+};
+
+export type Bucket = { key: string; label: string; start: number; end: number };
+
+function pad(value: number) {
+  return String(value).padStart(2, "0");
 }
 
 function dayKey(date: Date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+function formatYmd(date: Date) {
+  return dayKey(date);
+}
+
+function parseYmd(value?: string | null): Date | null {
+  if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return date;
 }
 
 function startOfDay(date: Date) {
@@ -31,13 +57,108 @@ function startOfDay(date: Date) {
   return copy;
 }
 
-export type Bucket = { key: string; label: string; start: number; end: number };
+function dayLabel(date: Date) {
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
+}
 
-export function buildBuckets(range: RangeKey): { buckets: Bucket[]; since: Date | null; label: string } {
+/**
+ * Accepts ?range=7d|30d|90d|month|all or ?from=YYYY-MM-DD&to=YYYY-MM-DD.
+ * Defaults to 30 days when nothing valid is supplied.
+ */
+export function parseRangeSelection(params: {
+  range?: string;
+  from?: string;
+  to?: string;
+}): RangeSelection {
+  const fromDate = parseYmd(params.from);
+  const toDate = parseYmd(params.to);
+  if (fromDate && toDate) {
+    const [start, end] = fromDate.getTime() <= toDate.getTime() ? [fromDate, toDate] : [toDate, fromDate];
+    const sameYear = start.getFullYear() === end.getFullYear();
+    const fmt = (date: Date) =>
+      date.toLocaleDateString("en-GB", {
+        day: "numeric",
+        month: "short",
+        ...(sameYear ? {} : { year: "numeric" }),
+      });
+    return {
+      key: "custom",
+      label: `${fmt(start)} – ${fmt(end)}`,
+      from: formatYmd(start),
+      to: formatYmd(end),
+    };
+  }
+
+  const option = RANGE_OPTIONS.find((item) => item.key === params.range) ?? RANGE_OPTIONS[1];
+  return { key: option.key, label: option.label };
+}
+
+export function buildBuckets(selection: RangeSelection): {
+  buckets: Bucket[];
+  since: Date | null;
+  until: Date | null;
+  label: string;
+} {
   const today = startOfDay(new Date());
 
-  if (range === "7d" || range === "30d") {
-    const days = range === "7d" ? 7 : 30;
+  if (selection.key === "custom" && selection.from && selection.to) {
+    const fromDate = parseYmd(selection.from);
+    const toDate = parseYmd(selection.to);
+    if (fromDate && toDate) {
+      const start = startOfDay(fromDate);
+      const endDay = startOfDay(toDate);
+      const until = new Date(endDay);
+      until.setDate(until.getDate() + 1);
+      const dayCount = Math.round((endDay.getTime() - start.getTime()) / 86_400_000) + 1;
+      const buckets: Bucket[] = [];
+
+      if (dayCount <= 31) {
+        for (let index = 0; index < dayCount; index += 1) {
+          const day = new Date(start);
+          day.setDate(day.getDate() + index);
+          const next = new Date(day);
+          next.setDate(next.getDate() + 1);
+          buckets.push({
+            key: dayKey(day),
+            label: dayLabel(day),
+            start: day.getTime(),
+            end: next.getTime(),
+          });
+        }
+      } else if (dayCount <= 183) {
+        for (let offset = 0; offset < dayCount; offset += 7) {
+          const day = new Date(start);
+          day.setDate(day.getDate() + offset);
+          const next = new Date(start);
+          next.setDate(next.getDate() + Math.min(dayCount, offset + 7));
+          buckets.push({
+            key: `c${offset}-${dayKey(day)}`,
+            label: dayLabel(day),
+            start: day.getTime(),
+            end: next.getTime(),
+          });
+        }
+      } else {
+        let cursor = new Date(start);
+        while (cursor.getTime() < until.getTime()) {
+          const monthEnd = new Date(cursor.getFullYear(), cursor.getMonth() + 1, 1);
+          const bucketEnd = monthEnd.getTime() < until.getTime() ? monthEnd : until;
+          buckets.push({
+            key: `m-${dayKey(cursor)}`,
+            label: cursor.toLocaleDateString("en-GB", { month: "short", year: "2-digit" }),
+            start: cursor.getTime(),
+            end: bucketEnd.getTime(),
+          });
+          cursor = monthEnd;
+        }
+      }
+
+      return { buckets, since: start, until, label: selection.label };
+    }
+  }
+
+  if (selection.key === "7d" || selection.key === "30d") {
+    const days = selection.key === "7d" ? 7 : 30;
     const buckets: Bucket[] = Array.from({ length: days }, (_, index) => {
       const start = new Date(today);
       start.setDate(start.getDate() - (days - 1 - index));
@@ -45,7 +166,7 @@ export function buildBuckets(range: RangeKey): { buckets: Bucket[]; since: Date 
       end.setDate(end.getDate() + 1);
       return {
         key: dayKey(start),
-        label: start.toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
+        label: dayLabel(start),
         start: start.getTime(),
         end: end.getTime(),
       };
@@ -53,11 +174,12 @@ export function buildBuckets(range: RangeKey): { buckets: Bucket[]; since: Date 
     return {
       buckets,
       since: new Date(buckets[0].start),
-      label: range === "7d" ? "Last 7 days" : "Last 30 days",
+      until: null,
+      label: selection.key === "7d" ? "Last 7 days" : "Last 30 days",
     };
   }
 
-  if (range === "month") {
+  if (selection.key === "month") {
     const first = new Date(today.getFullYear(), today.getMonth(), 1);
     const count = today.getDate();
     const buckets: Bucket[] = Array.from({ length: count }, (_, index) => {
@@ -72,10 +194,10 @@ export function buildBuckets(range: RangeKey): { buckets: Bucket[]; since: Date 
         end: end.getTime(),
       };
     });
-    return { buckets, since: first, label: "This month" };
+    return { buckets, since: first, until: null, label: "This month" };
   }
 
-  if (range === "90d") {
+  if (selection.key === "90d") {
     const buckets: Bucket[] = [];
     for (let week = 12; week >= 0; week -= 1) {
       const start = new Date(today);
@@ -84,12 +206,12 @@ export function buildBuckets(range: RangeKey): { buckets: Bucket[]; since: Date 
       end.setDate(end.getDate() + 7);
       buckets.push({
         key: `w${week}`,
-        label: start.toLocaleDateString("en-GB", { day: "numeric", month: "short" }),
+        label: dayLabel(start),
         start: start.getTime(),
         end: end.getTime(),
       });
     }
-    return { buckets, since: new Date(buckets[0].start), label: "Last 90 days" };
+    return { buckets, since: new Date(buckets[0].start), until: null, label: "Last 90 days" };
   }
 
   const buckets: Bucket[] = [];
@@ -103,11 +225,11 @@ export function buildBuckets(range: RangeKey): { buckets: Bucket[]; since: Date 
       end: end.getTime(),
     });
   }
-  return { buckets, since: null, label: "All time" };
+  return { buckets, since: null, until: null, label: "All time" };
 }
 
-export async function getOwnerDashboard(range: RangeKey = "30d") {
-  const { buckets, since, label } = buildBuckets(range);
+export async function getOwnerDashboard(selection: RangeSelection) {
+  const { buckets, since, until, label } = buildBuckets(selection);
 
   const [orders, products, activities] = await Promise.all([
     prisma.order.findMany({ orderBy: { createdAt: "desc" }, include: { items: true } }),
@@ -118,9 +240,12 @@ export async function getOwnerDashboard(range: RangeKey = "30d") {
   ]);
 
   const allCounted = orders.filter((order) => order.status !== "cancelled");
-  const counted = since
-    ? allCounted.filter((order) => new Date(order.createdAt) >= since)
-    : allCounted;
+  const counted = allCounted.filter((order) => {
+    const time = new Date(order.createdAt).getTime();
+    if (since && time < since.getTime()) return false;
+    if (until && time >= until.getTime()) return false;
+    return true;
+  });
 
   const costBySlug = new Map(products.map((product) => [product.slug, product.costPrice]));
 
@@ -182,7 +307,12 @@ export async function getOwnerDashboard(range: RangeKey = "30d") {
     .slice(0, 6);
 
   return {
-    range: { key: range, label },
+    range: {
+      key: selection.key,
+      label,
+      from: selection.from,
+      to: selection.to,
+    },
     revenue,
     cost,
     profit: revenue - cost,
@@ -199,7 +329,6 @@ export async function getOwnerDashboard(range: RangeKey = "30d") {
     lowStock,
     recentOrders: orders.slice(0, 5),
     activities,
-    ordersAll: orders,
   };
 }
 
@@ -278,6 +407,28 @@ export async function getUnseenActivityCount() {
       ...(seenAt && !Number.isNaN(seenAt.getTime()) ? { createdAt: { gt: seenAt } } : {}),
     },
   });
+}
+
+export type RecentActivityItem = {
+  id: string;
+  worker: string;
+  action: string;
+  summary: string;
+  when: string;
+};
+
+export async function getOwnerRecentActivity(limit = 5): Promise<RecentActivityItem[]> {
+  const items = await prisma.activityLog.findMany({
+    orderBy: { createdAt: "desc" },
+    take: limit,
+  });
+  return items.map((item) => ({
+    id: item.id,
+    worker: item.worker,
+    action: item.action,
+    summary: item.summary,
+    when: timeAgo(item.createdAt),
+  }));
 }
 
 export async function getOwnerActivity({ page = 1, pageSize = 25 }: { page?: number; pageSize?: number }) {

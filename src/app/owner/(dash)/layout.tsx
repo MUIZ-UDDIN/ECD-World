@@ -6,7 +6,7 @@ import { OwnerBell } from "@/components/owner/owner-bell";
 import { OwnerNav } from "@/components/owner/owner-nav";
 import { ownerLogoutAction } from "@/lib/owner-actions";
 import { requireOwner } from "@/lib/owner-auth";
-import { getUnseenActivityCount } from "@/lib/owner-stats";
+import { getOwnerRecentActivity, getUnseenActivityCount } from "@/lib/owner-stats";
 
 export const metadata: Metadata = {
   title: "Owner dashboard",
@@ -16,7 +16,10 @@ export const metadata: Metadata = {
 
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
   await requireOwner();
-  const unseen = await getUnseenActivityCount();
+  const [unseen, recentActivity] = await Promise.all([
+    getUnseenActivityCount(),
+    getOwnerRecentActivity(5),
+  ]);
 
   return (
     <div className="min-h-dvh bg-cream">
@@ -39,7 +42,7 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
           </Link>
 
           <div className="flex items-center gap-2">
-            <OwnerBell initialUnseen={unseen} />
+            <OwnerBell initialUnseen={unseen} activities={recentActivity} />
             <form action={ownerLogoutAction}>
               <button
                 type="submit"
