@@ -1,7 +1,12 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { isOwner } from "@/lib/owner-auth";
-import { buildBuckets, parseRangeSelection } from "@/lib/owner-stats";
+import {
+  buildBuckets,
+  parseActivityFilter,
+  activityFilterWhere,
+  parseRangeSelection,
+} from "@/lib/owner-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -330,8 +335,14 @@ export async function GET(request: Request) {
   }
 
   if (type === "activity") {
-    const items = await prisma.activityLog.findMany({ orderBy: { createdAt: "desc" } });
-    const rows: Row[] = [["Date", "Worker", "Action", "Summary", "Entity", "Entity ID"]];
+    const filter = parseActivityFilter(url.searchParams.get("filter"));
+    const items = await prisma.activityLog.findMany({
+      where: activityFilterWhere(filter),
+      orderBy: { createdAt: "desc" },
+    });
+    const rows: Row[] = [
+      ["Date", "Worker", "Action", "Summary", "Entity", "Entity ID", "Read"],
+    ];
     for (const item of items) {
       rows.push([
         localDateTime(new Date(item.createdAt)),
@@ -340,6 +351,7 @@ export async function GET(request: Request) {
         item.summary,
         item.entity,
         item.entityId,
+        item.read ? "Yes" : "No",
       ]);
     }
     return csvResponse(filename, rows);

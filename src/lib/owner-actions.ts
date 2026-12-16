@@ -44,14 +44,40 @@ export async function ownerLoginAction(
   redirect("/owner");
 }
 
-export async function ownerMarkActivitySeenAction() {
+export async function ownerMarkAllActivityReadAction() {
   await requireOwner();
-  const now = new Date().toISOString();
-  await prisma.setting.upsert({
-    where: { key: "owner:activitySeenAt" },
-    update: { value: now },
-    create: { key: "owner:activitySeenAt", value: now },
+  await prisma.activityLog.updateMany({ where: { read: false }, data: { read: true } });
+  revalidatePath("/owner", "layout");
+}
+
+export async function ownerMarkActivitiesAction(ids: string[], read: boolean) {
+  await requireOwner();
+  const clean = (Array.isArray(ids) ? ids : []).map(String).filter(Boolean).slice(0, 500);
+  if (clean.length === 0) return;
+  await prisma.activityLog.updateMany({
+    where: { id: { in: clean } },
+    data: { read: Boolean(read) },
   });
+  revalidatePath("/owner", "layout");
+}
+
+export async function ownerDeleteActivityAction(id: string) {
+  await requireOwner();
+  if (!id) return;
+  await prisma.activityLog.deleteMany({ where: { id: String(id) } });
+  revalidatePath("/owner", "layout");
+}
+
+export async function ownerDeleteActivitiesAction(args: { ids?: string[]; all?: boolean }) {
+  await requireOwner();
+  if (args?.all) {
+    await prisma.activityLog.deleteMany();
+  } else {
+    const clean = (Array.isArray(args?.ids) ? args.ids : []).map(String).filter(Boolean).slice(0, 500);
+    if (clean.length === 0) return;
+    await prisma.activityLog.deleteMany({ where: { id: { in: clean } } });
+  }
+  revalidatePath("/owner", "layout");
 }
 
 export async function ownerLogoutAction() {
@@ -94,6 +120,8 @@ export async function ownerUpdateOrderAction(formData: FormData) {
       entity: "order",
       entityId: id,
       summary: `Order ${existing.reference}: ${notes.join(", ")}`,
+      // The owner's own updates shouldn't appear as unread notifications.
+      read: true,
     },
   });
 

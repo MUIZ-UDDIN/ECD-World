@@ -181,36 +181,35 @@ function registerIpc() {
 
   /* ----------------------------------------------------------------- auth --- */
 
-  ipcMain.handle("auth:status", () => ({ setupComplete: setupComplete(), signedIn }));
-
-  ipcMain.handle("auth:setup", (_event, args: { pin?: string }) => {
-    if (setupComplete()) return { ok: false, error: "Access is already set up." };
-    const pin = String(args?.pin ?? "");
-    if (!validPin(pin)) return { ok: false, error: "PIN must be 4 to 8 digits." };
-    setPin(pin);
-    return { ok: true };
-  });
+  ipcMain.handle("auth:status", () => ({ hasPin: setupComplete(), signedIn }));
 
   ipcMain.handle("auth:login", (_event, args: { pin?: string; name?: string }) => {
     const pin = String(args?.pin ?? "");
     const name = String(args?.name ?? "").trim().slice(0, 40);
-    if (Date.now() < lockedUntil) {
-      return {
-        ok: false,
-        error: `Too many attempts. Try again in ${Math.ceil((lockedUntil - Date.now()) / 1000)}s.`,
-      };
-    }
     if (!name) return { ok: false, error: "Enter your name." };
-    if (!verifyPin(pin)) {
-      failedAttempts += 1;
-      if (failedAttempts >= 5) {
-        failedAttempts = 0;
-        lockedUntil = Date.now() + 60_000;
-        return { ok: false, error: "Too many attempts. Locked for 1 minute." };
+
+    // Once a PIN has been set it is required on every login. Before that, the
+    // app opens straight to login with just a name and a PIN can be set later
+    // from "Change PIN" once signed in.
+    if (setupComplete()) {
+      if (Date.now() < lockedUntil) {
+        return {
+          ok: false,
+          error: `Too many attempts. Try again in ${Math.ceil((lockedUntil - Date.now()) / 1000)}s.`,
+        };
       }
-      return { ok: false, error: "Incorrect PIN." };
+      if (!verifyPin(pin)) {
+        failedAttempts += 1;
+        if (failedAttempts >= 5) {
+          failedAttempts = 0;
+          lockedUntil = Date.now() + 60_000;
+          return { ok: false, error: "Too many attempts. Locked for 1 minute." };
+        }
+        return { ok: false, error: "Incorrect PIN." };
+      }
+      failedAttempts = 0;
     }
-    failedAttempts = 0;
+
     signedIn = true;
     setSetting("workerName", name);
     scheduleAutoSync(300);
@@ -226,9 +225,12 @@ function registerIpc() {
     guard();
     const currentPin = String(args?.currentPin ?? "");
     const newPin = String(args?.newPin ?? "");
-    if (!verifyPin(currentPin)) return { ok: false, error: "Current PIN is incorrect." };
+    if (setupComplete() && !verifyPin(currentPin)) {
+      return { ok: false, error: "Current PIN is incorrect." };
+    }
     if (!validPin(newPin)) return { ok: false, error: "New PIN must be 4 to 8 digits." };
     setPin(newPin);
+    failedAttempts = 0;
     return { ok: true };
   });
 

@@ -1,5 +1,17 @@
 @import "tailwindcss";
 
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  select,
+  summary {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: not-allowed;
+  }
+}
+
 @theme {
   /* ---- Brand palette: warm paper, deep forest, fired clay ---- */
   --color-cream: #fbf8f3;

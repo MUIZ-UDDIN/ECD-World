@@ -75,91 +75,14 @@ function PinField({
   );
 }
 
-export function SetupScreen({ onDone }: { onDone: () => void }) {
-  const [pin, setPin] = useState("");
-  const [confirmPin, setConfirmPin] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [saving, setSaving] = useState(false);
-
-  const submit = async () => {
-    setError(null);
-    if (!/^\d{4,8}$/.test(pin)) {
-      setError("PIN must be 4 to 8 digits.");
-      return;
-    }
-    if (pin !== confirmPin) {
-      setError("PINs don't match.");
-      return;
-    }
-    setSaving(true);
-    try {
-      const result = await window.ecd.auth.setup({ pin });
-      if (!result.ok) {
-        setError(result.error ?? "Could not save the PIN.");
-        return;
-      }
-      onDone();
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <div className="flex h-full">
-      <BrandPanel />
-      <div className="flex flex-1 items-center justify-center bg-cream p-8">
-        <div className="w-full max-w-md">
-          <div className="mb-8 flex items-center gap-3 lg:hidden">
-            <img src={logo} alt="" className="size-10 rounded-full object-cover" />
-            <p className="font-display text-xl text-forest">ECD World Manager</p>
-          </div>
-
-          <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">
-            First-time setup
-          </p>
-          <h1 className="mt-2 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
-            Create your PIN
-          </h1>
-          <p className="mt-2 text-[0.86rem] leading-relaxed text-muted">
-            This PIN unlocks the product manager app on this PC. You&apos;ll also enter your name at
-            sign-in so the owner can see who added or updated each product.
-          </p>
-
-          <div className="mt-7 space-y-4">
-            <PinField id="setup-pin" label="Product manager PIN" value={pin} onChange={setPin} autoFocus />
-            <PinField
-              id="setup-confirm"
-              label="Confirm PIN"
-              value={confirmPin}
-              onChange={setConfirmPin}
-            />
-          </div>
-
-          {error && (
-            <p role="alert" className="mt-4 rounded-xl bg-blush/50 px-4 py-2.5 text-[0.8rem] text-clay">
-              {error}
-            </p>
-          )}
-
-          <Button onClick={submit} disabled={saving} size="lg" className="mt-6 w-full">
-            {saving && <Spinner />}
-            Save PIN
-          </Button>
-          <p className="mt-3 text-center text-[0.7rem] text-muted">
-            Stored hashed on this PC only. You can change it later from the sidebar.
-          </p>
-        </div>
-      </div>
-    </div>
-  );
-}
-
 export function LoginScreen({
   onLoggedIn,
   defaultWorkerName = "",
+  hasPin,
 }: {
   onLoggedIn: () => void;
   defaultWorkerName?: string;
+  hasPin: boolean;
 }) {
   const [pin, setPin] = useState("");
   const [name, setName] = useState(defaultWorkerName);
@@ -171,14 +94,14 @@ export function LoginScreen({
       setError("Enter your name so the owner can see who made changes.");
       return;
     }
-    if (!pin) {
+    if (hasPin && !pin) {
       setError("Enter your PIN.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const result = await window.ecd.auth.login({ name: name.trim(), pin });
+      const result = await window.ecd.auth.login({ name: name.trim(), pin: hasPin ? pin : "" });
       if (!result.ok) {
         setError(result.error ?? "Incorrect PIN.");
         setPin("");
@@ -218,6 +141,7 @@ export function LoginScreen({
               maxLength={40}
               autoComplete="off"
               placeholder="e.g. Rashid"
+              autoFocus
               className="w-full rounded-2xl border border-line bg-white/80 px-4 py-3 text-sm text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-forest focus:ring-2 focus:ring-forest/10"
             />
             <p className="mt-1 text-[0.68rem] text-muted">
@@ -225,9 +149,16 @@ export function LoginScreen({
             </p>
           </div>
 
-          <div className="mt-5">
-            <PinField id="login-pin" label="PIN" value={pin} onChange={setPin} autoFocus />
-          </div>
+          {hasPin ? (
+            <div className="mt-5">
+              <PinField id="login-pin" label="PIN" value={pin} onChange={setPin} />
+            </div>
+          ) : (
+            <p className="mt-5 rounded-2xl border border-line bg-white/60 px-4 py-3 text-[0.76rem] leading-relaxed text-muted">
+              No PIN set yet — just enter your name to sign in. You can set a PIN afterwards from{" "}
+              <span className="font-medium text-forest">Change PIN</span> in the sidebar.
+            </p>
+          )}
 
           {error && (
             <p role="alert" className="mt-4 rounded-xl bg-blush/50 px-4 py-2.5 text-[0.8rem] text-clay">
@@ -240,7 +171,8 @@ export function LoginScreen({
             Sign in
           </Button>
           <p className="mt-3 text-center text-[0.7rem] text-muted">
-            Sales, orders and stock for the owner live on the online dashboard.
+            You&apos;ll be asked to sign in again next time the app opens. Minimizing keeps you
+            signed in.
           </p>
         </div>
       </div>

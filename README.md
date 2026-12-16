@@ -46,7 +46,7 @@ Generate a key: `node -e "console.log(require('crypto').randomBytes(24).toString
 
 ## Desktop app — ECD World Manager (Product Manager)
 
-Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.0.0.exe` (Windows x64, ~118 MB)
+Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.1.0.exe` (Windows x64, ~118 MB)
 
 The desktop app is **Product Manager only**. Everything the owner needs (dashboard, orders, profit,
 payments, stock overview, worker activity, CSV exports) lives on the online dashboard at `/owner`.
@@ -60,11 +60,15 @@ payments, stock overview, worker activity, CSV exports) lives on the online dash
 
 ### Access
 
-- First launch asks for **one PIN** (4–8 digits, scrypt-hashed on the PC; asked again every launch;
-  5 wrong attempts locks for a minute).
-- Sign-in = **your name + PIN**. The name is sent with every sync (`worker`) so the owner's activity
-  feed shows who added or changed each product.
-- **Change PIN** lives in the sidebar (requires the current PIN).
+- The app always opens straight to the **login screen** (no first-time setup screen). Enter your
+  name and, once a PIN is set, your PIN. The name is sent with every sync (`worker`) so the owner's
+  activity feed shows who added or changed each product.
+- **PIN is optional at first:** if no PIN exists yet you can sign in with just your name, then set one
+  from **Change PIN** in the sidebar (`ChangePinModal` shows "Set a PIN" and skips the current-PIN
+  field). Once set, every sign-in asks for the PIN (4–8 digits, scrypt-hashed on the PC; 5 wrong
+  attempts locks for a minute) and Change PIN requires the current PIN.
+- **Session lifetime:** minimizing or losing focus keeps you signed in; closing and reopening the app
+  requires signing in again (the session lives in main-process memory only).
 - Main process enforces everything: every IPC handler requires a signed-in session, cost prices are
   stripped from product data (the existing cost is preserved when saving), and the sync key never
   reaches the renderer.
@@ -107,11 +111,19 @@ The owner can check the shop from any phone or browser — no install needed:
   products, low stock. Custom ranges chart daily (<=31 days), weekly (<=183 days) or monthly.
 - **Orders:** filter by status (pills on desktop, a brand-styled dropdown menu on mobile), search, open an
   order, change status and payment method (logged as "Owner").
-- **Stock:** read-only list with stock levels and cost prices.
-- **Activity:** full audit trail of every product edit/delete and order update from the desktop app, plus
-  new website orders. The header **notification bell** shows the unseen count, opens a dropdown with the
-  5 most recent activities and a **See more** button to the Activity page; opening it marks notifications
-  seen (`owner:activitySeenAt` setting).
+- **Stock:** read-only list; each product banner is clickable and opens a detail popup (image gallery,
+  stock/published/featured/sale pills, price, cost price, regular price, SKU, slug, last updated,
+  collections, short + full description, and a "View on website" link for published products).
+- **Activity:** audit trail of every product edit/delete, order and payment update, plus three insight
+  cards (Payment methods · last 30 days, Top products · last 30 days, Low stock). Filters (pills on
+  desktop, brand dropdown on mobile): All activity / Orders / Payments / Top products / Worker activity
+  / Low stock (CSV export respects the filter and includes a Read column). Each entry has read/unread
+  state (`ActivityLog.read`) with per-row toggle + delete, checkboxes with Select all, bulk Mark
+  read / Mark unread, Delete selected, Delete all and a brand confirmation dialog. The header
+  **notification bell** shows the unread count, opens a dropdown of the 5 latest activities with
+  unread dots, per-item read/unread + delete actions, Mark all read and a See more button; visiting
+  the Activity page marks everything read.
+- **Cursor pointer** on buttons/selects across the dashboard (base CSS rule) including the bell.
 - **Floating pill navigation** (fixed bottom centre, PWA-safe area aware) on mobile and desktop.
 - **CSV export:** Export menu on Overview lets you pick the report (summary, revenue by period, orders,
   payment methods, top products, stock, activity), choose **Current range or Custom From -> To dates** and
@@ -246,6 +258,17 @@ desktop/
   Change PIN flow (old PIN rejected, new PIN works, name prefilled after sign-out). Race test: toggle off →
   immediately on while a sync was in flight ended **in stock** on the website with both changes attributed
   to Rashid and local `dirty=0`. Production Vercel functions run in `sin1`: full sync ~260ms, ping ~600ms.
+- Owner dashboard v4 (local e2e): payment empty-state text on Activity page; Activity insights cards
+  (Payment methods / Top products / Low stock) populate from real order + stock sync + owner payment update;
+  bell cursor pointer, 3 unread → Mark all read clears badge → mark one unread (badge 1) → delete via bell
+  (rows 4→3, badge clears); filters Orders/Payments/Top products/Worker activity/Low stock return correct
+  rows (mobile branded dropdown + desktop pills) and Export CSV carries `filter=`; checkboxes + bulk Mark
+  unread + Delete selected + Delete all + single delete with brand confirm dialog; stock banner opens detail
+  popup on mobile/desktop (z-index 60 above nav), Esc closes. Test data cleaned afterwards.
+- Desktop v2.1.0 login/PIN flow (local e2e): fresh install opens directly at login (no setup screen, no PIN
+  field, hint shown); empty name rejected; sign-in with name only works; Change PIN opens "Set a PIN" modal
+  (no current PIN field), sets PIN, shows toast; minimize → restore keeps session on Products; sign out
+  shows PIN field, wrong PIN rejected, new PIN works, name prefilled; reopening app requires login again.
 
 ## Open items
 

@@ -3,9 +3,11 @@ import { KeyRound, X } from "lucide-react";
 import { Button, Field, Input, Spinner } from "./ui";
 
 export default function ChangePinModal({
+  hasPin,
   onClose,
   onDone,
 }: {
+  hasPin: boolean;
   onClose: () => void;
   onDone: (message: string) => void;
 }) {
@@ -19,7 +21,7 @@ export default function ChangePinModal({
 
   const submit = async () => {
     setError(null);
-    if (!currentPin) {
+    if (hasPin && !currentPin) {
       setError("Enter your current PIN.");
       return;
     }
@@ -33,12 +35,15 @@ export default function ChangePinModal({
     }
     setSaving(true);
     try {
-      const result = await window.ecd.auth.changePin({ currentPin, newPin });
+      const result = await window.ecd.auth.changePin({
+        currentPin: hasPin ? currentPin : "",
+        newPin,
+      });
       if (!result.ok) {
-        setError(result.error ?? "Could not change the PIN.");
+        setError(result.error ?? "Could not save the PIN.");
         return;
       }
-      onDone("PIN updated.");
+      onDone(hasPin ? "PIN updated." : "PIN set. You'll use it next time you sign in.");
     } finally {
       setSaving(false);
     }
@@ -49,7 +54,7 @@ export default function ChangePinModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-forest/25 p-6 backdrop-blur-[2px]"
       role="dialog"
       aria-modal="true"
-      aria-label="Change PIN"
+      aria-label={hasPin ? "Change PIN" : "Set PIN"}
     >
       <div className="w-full max-w-sm rounded-2xl border border-line bg-cream p-6 shadow-[0_30px_80px_-30px_rgba(27,58,44,0.55)]">
         <div className="flex items-start justify-between gap-4">
@@ -58,8 +63,12 @@ export default function ChangePinModal({
               <KeyRound className="size-4" aria-hidden />
             </span>
             <div>
-              <h2 className="font-display text-xl leading-tight text-forest">Change PIN</h2>
-              <p className="text-[0.74rem] text-muted">Used to sign in on this PC.</p>
+              <h2 className="font-display text-xl leading-tight text-forest">
+                {hasPin ? "Change PIN" : "Set a PIN"}
+              </h2>
+              <p className="text-[0.74rem] text-muted">
+                {hasPin ? "Used to sign in on this PC." : "Protect sign-in on this PC."}
+              </p>
             </div>
           </div>
           <button
@@ -72,18 +81,27 @@ export default function ChangePinModal({
           </button>
         </div>
 
+        {!hasPin && (
+          <p className="mt-4 rounded-xl border border-line bg-white/60 px-3.5 py-2.5 text-[0.74rem] leading-relaxed text-muted">
+            No PIN is set yet, so anyone at this PC can sign in with just a name. Set one now and
+            you&apos;ll be asked for it from the next sign-in onwards.
+          </p>
+        )}
+
         <div className="mt-5 space-y-3.5">
-          <Field label="Current PIN">
-            <Input
-              type="password"
-              inputMode="numeric"
-              autoComplete="off"
-              maxLength={8}
-              value={currentPin}
-              onChange={(event) => setCurrentPin(digits(event.target.value))}
-              placeholder="Your current PIN"
-            />
-          </Field>
+          {hasPin && (
+            <Field label="Current PIN">
+              <Input
+                type="password"
+                inputMode="numeric"
+                autoComplete="off"
+                maxLength={8}
+                value={currentPin}
+                onChange={(event) => setCurrentPin(digits(event.target.value))}
+                placeholder="Your current PIN"
+              />
+            </Field>
+          )}
           <Field label="New PIN" hint="4 to 8 digits">
             <Input
               type="password"

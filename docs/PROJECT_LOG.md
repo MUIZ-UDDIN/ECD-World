@@ -4,6 +4,38 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-16 — Owner dashboard v4 (read/unread + delete activity, filters, stock popup, payment insights) + desktop v2.1.0 login flow
+
+- **Schema:** `ActivityLog.read Boolean @default(false)` (+ index) pushed to Neon. Unseen count is now
+  `count(read = false)`; Owner's own order updates are created with `read: true`. Revision fingerprint
+  (`sync-revision.ts`) now includes the read count so read/unread changes trigger live refresh.
+- **Owner actions:** replaced seenAt setting with `ownerMarkAllActivityReadAction`,
+  `ownerMarkActivitiesAction(ids, read)`, `ownerDeleteActivityAction(id)`,
+  `ownerDeleteActivitiesAction({ ids | all })` — all requireOwner + revalidate layout.
+- **Bell dropdown:** no longer auto-clears on open; unread dots + "Unread" label, per-item mark
+  read/unread & delete (optimistic local updates), "Mark all read" shortcut, See more; visiting Activity
+  marks everything read. Bell + buttons have cursor-pointer (base CSS rule in globals.css for all
+  buttons/selects/summary).
+- **Activity page:** insight cards (Payment methods · last 30 days with the exact empty-state text, Top
+  products · last 30 days, Low stock); filters All activity / Orders / Payments / Top products / Worker
+  activity / Low stock (pills on desktop, branded dropdown on mobile like Orders), CSV export carries
+  `filter=` and a Read column; checkbox selection with Select all, bulk Mark read/unread, Delete selected,
+  Delete all, single delete, brand confirm dialog (no native window.confirm), optimistic updates, Read/
+  Unread pills; pagination preserved filter.
+- **Stock page:** banners are buttons opening a detail popup (image gallery, pills, price, cost, regular
+  price, SKU, slug, updated date, collections, short/full description, View on website); modal z-60 so the
+  floating nav no longer overlaps it on mobile.
+- **Desktop v2.1.0:** removed SetupScreen; app always opens at login. If no PIN is set, name-only sign-in
+  works and the sidebar Change PIN modal becomes "Set a PIN" (no current PIN field); once set, PIN is
+  required on every login/change. Minimize/restore keeps session; reopening app requires login (in-memory
+  session). AuthStatus is `{ hasPin, signedIn }`; removed `auth:setup`.
+- Verified locally (e2e): bell read/unread/delete + cursor pointer; activity insights/filters/export/bulk
+  actions/confirm modal/single delete; stock popup mobile + desktop; desktop PIN flow (no-pin login → set
+  PIN → minimize keeps session → sign out requires PIN → wrong PIN rejected → reopen at login). Test data
+  cleaned (`orders 0`, `activity 0`, Pink Tower restored to stock/cost null).
+
+---
+
 ## 2026-12-16 — Desktop v2.0.0: Product Manager only (Owner role removed) + sync queue/preservation fix
 
 - **Owner role removed from desktop** (owner now works from `/owner` web dashboard):

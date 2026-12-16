@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { timeAgo } from "@/lib/owner-format";
 
@@ -387,11 +388,17 @@ export async function getOwnerStock({
         sku: true,
         price: true,
         costPrice: true,
+        regularPrice: true,
         stock: true,
+        onSale: true,
         inStock: true,
+        featured: true,
         published: true,
+        shortDescription: true,
+        description: true,
         updatedAt: true,
-        images: { orderBy: { position: "asc" }, take: 1, select: { url: true } },
+        categories: { select: { slug: true, name: true } },
+        images: { orderBy: { position: "asc" }, select: { url: true, alt: true } },
       },
     }),
   ]);
@@ -399,14 +406,7 @@ export async function getOwnerStock({
 }
 
 export async function getUnseenActivityCount() {
-  const seen = await prisma.setting.findUnique({ where: { key: "owner:activitySeenAt" } });
-  const seenAt = seen?.value ? new Date(seen.value) : null;
-  return prisma.activityLog.count({
-    where: {
-      worker: { not: "Owner" },
-      ...(seenAt && !Number.isNaN(seenAt.getTime()) ? { createdAt: { gt: seenAt } } : {}),
-    },
-  });
+  return prisma.activityLog.count({ where: { read: false } });
 }
 
 export type RecentActivityItem = {
@@ -415,6 +415,7 @@ export type RecentActivityItem = {
   action: string;
   summary: string;
   when: string;
+  read: boolean;
 };
 
 export async function getOwnerRecentActivity(limit = 5): Promise<RecentActivityItem[]> {
@@ -428,18 +429,62 @@ export async function getOwnerRecentActivity(limit = 5): Promise<RecentActivityI
     action: item.action,
     summary: item.summary,
     when: timeAgo(item.createdAt),
+    read: item.read,
   }));
 }
 
-export async function getOwnerActivity({ page = 1, pageSize = 25 }: { page?: number; pageSize?: number }) {
-  const safePage = Math.max(1, page);
-  const [total, items] = await Promise.all([
-    prisma.activityLog.count(),
-    prisma.activityLog.findMany({
-      orderBy: { createdAt: "desc" },
-      skip: (safePage - 1) * pageSize,
-      take: pageSize,
-    }),
-  ]);
-  return { items, total, page: safePage, pageSize };
+export type ActivityFilter = "all" | "orders" | "payments" | "products" | "worker" | "lowstock";
+
+export const ACTIVITY_FILTERS: { key: ActivityFilter; label: string }[] = [
+  { key: "all", label: "All activity" },
+  { key: "orders", label: "Orders" },
+  { key: "payments", label: "Payments" },
+  { key: "products", label: "Top products" },
+  { key: "worker", label: "Worker activity" },
+  { key: "lowstock", label: "Low stock" },
+];
+
+export function parseActivityFilter(value?: string | null): ActivityFilter {
+  return ACTIVITY_FILTERS.some((filter) => filter.key === value)
+    ? (value as ActivityFilter)
+    : "all";
+}
+
+export function activityFilterWhere(filter: ActivityFilter): Prisma.ActivityLogWhereInput {
+  switch (filter) {
+    case "orders":
+      return { action: { in: ["order.created", "order.updated"] } };
+    case "payments":
+      return { summary: { contains: "payment", mode: "insensitive" } };
+    case "products":
+      return { action: { startsWith: "product." } };
+    case "worker":
+      return { worker: { notIn: ["Website", "Owner"] } };
+    case "lowstock":
+      return { summary: { contains: "stock", mode: "insensitive" } };
+    default:
+      return {};
+  }
+}
+
+export async function getOwnerActivity({
+  page = 1,
+  pageSize = 25,
+  filter = "all",
+}: {
+  page?: number;
+  pageSize?: number;
+  filter?: ActivityFilter;
+}) {
+  const where = activityFilterWhere(filter);
+  const total = await prisma.activityLog.count({ where });
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(Math.max(1, page), pages);
+  const items = await prisma.activityLog.findMany({
+    where,
+    orderBy: { createdAt: "desc" },
+    skip: (safePage - 1) * pageSize,
+    take: pageSize,
+  });
+  return { items, total, page: safePage, pageSize, pages };
 }

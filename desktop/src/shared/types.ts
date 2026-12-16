@@ -53,7 +53,7 @@ export type ProductsPage = {
 };
 
 export type AuthStatus = {
-  setupComplete: boolean;
+  hasPin: boolean;
   signedIn: boolean;
 };
 
@@ -66,7 +66,6 @@ export type EcdApi = {
   info: () => Promise<{ version: string; dbPath: string; dataDir: string }>;
   auth: {
     status: () => Promise<AuthStatus>;
-    setup: (args: { pin: string }) => Promise<AuthResult>;
     login: (args: { name: string; pin: string }) => Promise<AuthResult>;
     logout: () => Promise<void>;
     changePin: (args: { currentPin: string; newPin: string }) => Promise<AuthResult>;

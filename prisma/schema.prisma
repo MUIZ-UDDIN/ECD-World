@@ -121,7 +121,10 @@ model ActivityLog {
   entity    String   @default("product")
   entityId  String?
   summary   String
+  /// Read/unread state for the owner's notification bell.
+  read      Boolean  @default(false)
   createdAt DateTime @default(now())
 
   @@index([createdAt])
+  @@index([read])
 }

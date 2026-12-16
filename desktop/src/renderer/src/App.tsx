@@ -10,7 +10,7 @@ import {
 import logo from "./assets/logo.png";
 import type { AuthStatus, Settings, SyncResult } from "../../shared/types";
 import Products from "./pages/Products";
-import { LoginScreen, SetupScreen } from "./components/AuthScreens";
+import { LoginScreen } from "./components/AuthScreens";
 import ChangePinModal from "./components/ChangePinModal";
 import { Spinner } from "./components/ui";
 import { cn, timeAgo } from "./lib/format";
@@ -80,16 +80,13 @@ export default function App() {
     );
   }
 
-  if (!auth.setupComplete) {
-    return <SetupScreen onDone={() => void reloadAuth()} />;
-  }
-
   if (!auth.signedIn) {
     return (
       <LoginScreen
+        hasPin={auth.hasPin}
         defaultWorkerName={settings?.workerName ?? ""}
         onLoggedIn={() => {
-          setAuth({ setupComplete: true, signedIn: true });
+          setAuth({ hasPin: auth.hasPin, signedIn: true });
           void reloadSettings();
           setRefreshKey((key) => key + 1);
         }}
@@ -102,7 +99,7 @@ export default function App() {
 
   const signOut = async () => {
     await window.ecd.auth.logout();
-    setAuth({ setupComplete: true, signedIn: false });
+    setAuth({ hasPin: auth.hasPin, signedIn: false });
     void reloadSettings();
   };
 
@@ -191,9 +188,11 @@ export default function App() {
 
       {pinOpen && (
         <ChangePinModal
+          hasPin={auth.hasPin}
           onClose={() => setPinOpen(false)}
           onDone={(message) => {
             setPinOpen(false);
+            if (!auth.hasPin) setAuth({ ...auth, hasPin: true });
             showToast(message);
           }}
         />

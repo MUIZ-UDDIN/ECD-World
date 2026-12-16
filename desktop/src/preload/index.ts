@@ -6,7 +6,6 @@ const api: EcdApi = {
 
   auth: {
     status: () => ipcRenderer.invoke("auth:status"),
-    setup: (args) => ipcRenderer.invoke("auth:setup", args),
     login: (args) => ipcRenderer.invoke("auth:login", args),
     logout: () => ipcRenderer.invoke("auth:logout"),
     changePin: (args) => ipcRenderer.invoke("auth:change-pin", args),
