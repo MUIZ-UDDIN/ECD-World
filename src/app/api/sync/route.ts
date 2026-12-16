@@ -1,6 +1,7 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
+import { nextOrderReference } from "@/lib/order-ref";
 import { syncAuthorised } from "@/lib/sync-auth";
 import { getSyncRevision } from "@/lib/sync-revision";
 
@@ -108,18 +109,33 @@ type ProductInput = {
 };
 
 type OrderUpdate = { id?: string; status?: string; paymentMethod?: string };
+type ShopSaleInput = {
+  clientId?: string;
+  items?: { slug?: string; quantity?: number; unitPrice?: number | null }[];
+  paymentMethod?: string;
+  customerName?: string;
+  phone?: string;
+  notes?: string;
+};
+
+type SaleResult = { clientId: string; ok: boolean; orderId?: string; reference?: string; error?: string };
+
+const SHOP_PAYMENT_METHODS = ["Cash", "Card", "Online transfer"];
 
 const productInclude = {
   images: { orderBy: { position: "asc" as const } },
   categories: { select: { slug: true, name: true } },
 };
 
-async function snapshot(since: Date, capturedAt: Date) {
+async function snapshot(since: Date, capturedAt: Date, includeOrderIds: string[] = []) {
   const [products, categories, orders, settings] = await Promise.all([
     prisma.product.findMany({ orderBy: { name: "asc" }, include: productInclude }),
     prisma.category.findMany({ orderBy: { position: "asc" } }),
     prisma.order.findMany({
-      where: { updatedAt: { gt: since } },
+      where:
+        includeOrderIds.length > 0
+          ? { OR: [{ updatedAt: { gt: since } }, { id: { in: includeOrderIds } }] }
+          : { updatedAt: { gt: since } },
       orderBy: { createdAt: "desc" },
       include: { items: true },
     }),
@@ -156,6 +172,8 @@ async function snapshot(since: Date, capturedAt: Date) {
     orders: orders.map((order) => ({
       id: order.id,
       reference: order.reference,
+      channel: order.channel,
+      clientRef: order.clientRef,
       status: order.status,
       customerName: order.customerName,
       phone: order.phone,
@@ -212,6 +230,7 @@ export async function POST(request: Request) {
     deletedSlugs?: string[];
     orderStatuses?: { id: string; status: string }[];
     orderUpdates?: OrderUpdate[];
+    shopSales?: ShopSaleInput[];
   };
   try {
     body = await request.json();
@@ -226,6 +245,125 @@ export async function POST(request: Request) {
     ...(Array.isArray(body.orderUpdates) ? body.orderUpdates : []),
     ...(Array.isArray(body.orderStatuses) ? body.orderStatuses : []),
   ];
+
+  const shopSales: ShopSaleInput[] = Array.isArray(body.shopSales) ? body.shopSales : [];
+  const saleResults: SaleResult[] = [];
+
+  // ---- apply shop (onsite) sales from the desktop app ----
+  // Processed before product upserts so stock edits and sales don't double-count.
+  for (const sale of shopSales) {
+    const clientId = String(sale?.clientId ?? "").trim().slice(0, 80);
+    if (!clientId) continue;
+    try {
+      const existingOrder = await prisma.order.findUnique({
+        where: { clientRef: clientId },
+        select: { id: true, reference: true },
+      });
+      if (existingOrder) {
+        saleResults.push({ clientId, ok: true, orderId: existingOrder.id, reference: existingOrder.reference });
+        continue;
+      }
+
+      const saleItems = (Array.isArray(sale.items) ? sale.items : [])
+        .map((item) => ({
+          slug: String(item?.slug ?? ""),
+          quantity: Math.max(1, Math.min(99, Number.parseInt(String(item?.quantity ?? 1), 10) || 1)),
+          unitPrice:
+            item?.unitPrice === null || item?.unitPrice === undefined
+              ? null
+              : Math.max(0, Math.round(Number(item.unitPrice))),
+        }))
+        .filter((item) => item.slug);
+      if (saleItems.length === 0) {
+        saleResults.push({ clientId, ok: false, error: "No items in this sale." });
+        continue;
+      }
+
+      const saleProducts = await prisma.product.findMany({
+        where: { slug: { in: [...new Set(saleItems.map((item) => item.slug))] } },
+        select: { id: true, slug: true, name: true, price: true, stock: true, inStock: true },
+      });
+      const bySlug = new Map(saleProducts.map((product) => [product.slug, product]));
+      const unavailable = saleItems.find((item) => {
+        const product = bySlug.get(item.slug);
+        if (!product || !product.inStock) return true;
+        return product.stock !== null && product.stock < item.quantity;
+      });
+      if (unavailable) {
+        const product = bySlug.get(unavailable.slug);
+        saleResults.push({
+          clientId,
+          ok: false,
+          error: product ? `${product.name} doesn't have enough stock.` : "A product in this sale no longer exists.",
+        });
+        continue;
+      }
+
+      const lines = saleItems.map((item) => {
+        const product = bySlug.get(item.slug)!;
+        return {
+          productId: product.id,
+          productSlug: product.slug,
+          name: product.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice ?? product.price ?? 0,
+        };
+      });
+      const subtotal = lines.reduce((sum, line) => sum + (line.unitPrice ?? 0) * line.quantity, 0);
+      const paymentMethod = SHOP_PAYMENT_METHODS.includes(String(sale.paymentMethod ?? ""))
+        ? String(sale.paymentMethod)
+        : "Cash";
+      const reference = await nextOrderReference();
+      const created = await prisma.order.create({
+        data: {
+          reference,
+          channel: "shop",
+          clientRef: clientId,
+          status: "delivered",
+          customerName: String(sale.customerName ?? "").trim().slice(0, 120) || "Walk-in customer",
+          phone: String(sale.phone ?? "").trim().slice(0, 40) || "—",
+          city: "Gilgit",
+          address: "Shop counter (onsite sale)",
+          notes: sale.notes ? String(sale.notes).slice(0, 1000) : null,
+          paymentMethod,
+          subtotal,
+          quoteCount: 0,
+          items: { create: lines },
+        },
+        select: { id: true, reference: true, subtotal: true },
+      });
+
+      for (const line of lines) {
+        const product = bySlug.get(line.productSlug);
+        if (!product || product.stock === null) continue;
+        const next = Math.max(0, product.stock - line.quantity);
+        await prisma.product.update({
+          where: { id: product.id },
+          data: { stock: next, inStock: next > 0 },
+        });
+      }
+
+      const itemsSummary = lines
+        .map((line) => `${line.quantity} × ${line.name}`)
+        .join(", ")
+        .slice(0, 180);
+      await prisma.activityLog
+        .create({
+          data: {
+            worker,
+            action: "order.created",
+            entity: "order",
+            entityId: created.id,
+            summary: `Shop sale ${created.reference} · ${itemsSummary} · ₨ ${created.subtotal.toLocaleString("en-PK")} · ${paymentMethod}`,
+          },
+        })
+        .catch(() => null);
+
+      saleResults.push({ clientId, ok: true, orderId: created.id, reference: created.reference });
+    } catch {
+      saleResults.push({ clientId, ok: false, error: "Could not record this sale." });
+    }
+  }
 
   // ---- apply product upserts ----
   for (const input of products) {
@@ -374,7 +512,12 @@ export async function POST(request: Request) {
     }
   }
 
-  if (products.length > 0 || deletedSlugs.length > 0 || updates.length > 0) {
+  if (
+    products.length > 0 ||
+    deletedSlugs.length > 0 ||
+    updates.length > 0 ||
+    shopSales.length > 0
+  ) {
     revalidatePath("/", "layout");
   }
 
@@ -387,6 +530,9 @@ export async function POST(request: Request) {
   // safely behind it so the order/product query can never skip the change.
   const capturedAt = new Date();
   const revision = await getSyncRevision();
-  const data = await snapshot(validSince, capturedAt);
-  return NextResponse.json({ ...data, revision });
+  const createdOrderIds = saleResults
+    .map((result) => result.orderId)
+    .filter((id): id is string => Boolean(id));
+  const data = await snapshot(validSince, capturedAt, createdOrderIds);
+  return NextResponse.json({ ...data, revision, saleResults });
 }

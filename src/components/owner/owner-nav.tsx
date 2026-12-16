@@ -2,13 +2,20 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { History, LayoutDashboard, Package, ShoppingBag } from "lucide-react";
+import {
+  History,
+  LayoutDashboard,
+  Package,
+  ShoppingBag,
+  Users,
+} from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const items = [
   { href: "/owner", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/owner/orders", label: "Orders", icon: ShoppingBag, exact: false },
   { href: "/owner/stock", label: "Stock", icon: Package, exact: false },
+  { href: "/owner/team", label: "Team", icon: Users, exact: false },
   { href: "/owner/activity", label: "Activity", icon: History, exact: false },
 ];
 
@@ -19,7 +26,7 @@ export function OwnerNav() {
     <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
       <nav
         aria-label="Owner"
-        className="pointer-events-auto flex items-center gap-1 rounded-full border border-line/80 bg-white/85 p-1.5 shadow-[0_18px_45px_-16px_rgba(27,58,44,0.5)] backdrop-blur-xl supports-[backdrop-filter]:bg-white/70"
+        className="pointer-events-auto flex w-full max-w-sm items-center gap-0.5 rounded-3xl border border-line/80 bg-white/85 p-1.5 shadow-[0_18px_45px_-16px_rgba(27,58,44,0.5)] backdrop-blur-xl supports-[backdrop-filter]:bg-white/70 sm:w-auto sm:gap-1 sm:rounded-full"
       >
         {items.map((item) => {
           const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
@@ -29,7 +36,7 @@ export function OwnerNav() {
               href={item.href}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "relative flex items-center justify-center gap-1 rounded-full px-2.5 py-2 text-[0.72rem] font-medium whitespace-nowrap transition-all duration-200 sm:gap-2 sm:px-5 sm:py-2.5 sm:text-[0.82rem]",
+                "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1.5 text-[0.6rem] font-medium whitespace-nowrap transition-all duration-200 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-full sm:px-5 sm:py-2.5 sm:text-[0.82rem]",
                 active
                   ? "bg-forest text-cream shadow-[0_6px_18px_-8px_rgba(27,58,44,0.85)]"
                   : "text-muted hover:bg-shell/70 hover:text-forest",

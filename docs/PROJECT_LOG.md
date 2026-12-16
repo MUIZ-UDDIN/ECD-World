@@ -4,6 +4,41 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-16 — Owner v5 (stock popup fixes, channel orders, Team accounts) + Desktop v2.2.0 (POS sales, orders, username/password login)
+
+- **Schema:** `Order.channel` (`website` | `shop`, default website), `Order.clientRef` (unique, idempotency
+  for offline shop sales), `StaffUser` (name, username unique, passwordHash scrypt, active, lastLoginAt,
+  lastSeenAt). Revision split: `getSyncRevision` (orders/products/categories for desktop watcher) vs
+  `getOwnerRevision` (+ activity count/max/read + staff updatedAt/lastSeenAt for live owner refresh).
+- **Owner dashboard fixes:** stock detail popup card restructured as flex column with inner scrolling body
+  so all corners stay rounded (24px), footer/header fixed; slug wraps fully (`break-words` +
+  `overflow-wrap:anywhere`, no truncate); body scroll locked while open and restored on close; descriptions
+  moved full-width below the image/info grid and duplicates collapsed (whitespace-normalized compare);
+  removed Activity page insight cards; Team page `/owner/team` (create account name+username+password,
+  reset password modal, pause/activate, delete confirm, online/offline + last login/seen); nav now 5 tabs
+  (Overview/Orders/Stock/Team/Activity) stacked on mobile; Orders page channel filter (mobile second brand
+  dropdown, desktop pills) + ChannelPill badges on list/detail/dashboard recent orders + Channel column
+  in CSV export; orders channel filter param.
+- **Staff auth APIs:** `/api/staff/login` (scrypt verify, rate limit, token JWT 14d, sets lastLogin/Seen),
+  `/api/staff/heartbeat` (updates lastSeenAt; 401 disabled), `/api/staff/logout`; `src/lib/staff-auth.ts`,
+  `order-ref.ts` shared; `owner-staff-actions.ts` server actions.
+- **Desktop v2.2.0:** local PIN/Change PIN removed; login = owner-created username + password via server;
+  20s presence heartbeat, forced sign-out when disabled; 3 pages — **Record sale** (POS cart, unit price
+  override for price-on-request items, payment method pills, optional customer, receipt + queued-offline
+  receipt, today's totals by payment method, recent shop sales), **Orders** (website + shop channel
+  tabs/counts, status filter, items to prepare, status dropdown syncing back, live refresh), Products;
+  SQLite orders cache restored with channel/client_ref/pending_order_status/pending_sales tables and
+  migration resetting lastPull; `/api/sync` extended with `shopSales` (processed before product upserts,
+  idempotent via clientRef, stock validation + decrement, `Shop sale` activity, `saleResults`, snapshot
+  includes channel/clientRef + created orders); local stock decremented immediately, offline queue retried
+  by watcher. Installer `ECD World Manager Setup 2.2.0.exe`.
+- Verified locally (e2e): owner Team create/login/heartbeat/Pause; orders channel filter + CSV; activity
+  cards removed; stock modal radii/scroll-lock/slug/description; desktop staff login, presence, POS sale
+  ECD-2026-0003 (Pink 3→1, Card ₨1,000, activity Rashid), Orders both channels, status update packed
+  pushed/logged, live incoming website order auto-pulled, sign-out/reopen login. Data cleaned afterwards.
+
+---
+
 ## 2026-12-16 — Owner dashboard v4 (read/unread + delete activity, filters, stock popup, payment insights) + desktop v2.1.0 login flow
 
 - **Schema:** `ActivityLog.read Boolean @default(false)` (+ index) pushed to Neon. Unseen count is now

@@ -65,6 +65,10 @@ model ProductImage {
 model Order {
   id            String      @id @default(cuid())
   reference     String      @unique
+  /// website | shop
+  channel       String      @default("website")
+  /// Client-generated id for offline shop sales (idempotency).
+  clientRef     String?     @unique
   /// new | confirmed | packed | shipped | delivered | cancelled
   status        String      @default("new")
   customerName  String
@@ -81,7 +85,21 @@ model Order {
   items         OrderItem[]
 
   @@index([status])
+  @@index([channel])
   @@index([createdAt])
+}
+
+/// Product manager accounts created by the owner for desktop app sign-in.
+model StaffUser {
+  id           String    @id @default(cuid())
+  name         String
+  username     String    @unique
+  passwordHash String
+  active       Boolean   @default(true)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastLoginAt  DateTime?
+  lastSeenAt   DateTime?
 }
 
 model OrderItem {

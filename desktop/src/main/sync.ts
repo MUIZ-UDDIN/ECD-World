@@ -5,6 +5,9 @@ import {
   getSettings,
   hasPendingChanges,
   pendingDeletes,
+  pendingOrderUpdates,
+  pendingSales,
+  removePendingSales,
   setSetting,
 } from "./db";
 import type { LocalProduct, SyncResult } from "../shared/types";
@@ -32,8 +35,8 @@ function toServerProduct(product: LocalProduct) {
 
 /**
  * Fast, cheap check used by the realtime watcher: returns changed=true when
- * the website revision moved since our last sync, or when local edits are
- * waiting to be pushed (e.g. after being offline).
+ * the website revision moved since our last sync, or when local changes
+ * (product edits, order status updates, shop sales) are waiting to be pushed.
  */
 export async function checkForChanges(): Promise<{ changed: boolean }> {
   const settings = getSettings();
@@ -66,14 +69,32 @@ export async function runSync(worker: string): Promise<SyncResult> {
 
   const dirty = dirtyProducts();
   const deletes = pendingDeletes();
+  const statusUpdates = pendingOrderUpdates();
+  const sales = pendingSales();
+
   const productStamps: Record<string, string> = {};
   for (const product of dirty) productStamps[product.slug] = product.updatedAt;
+  const orderStatusStamps: Record<string, string> = {};
+  for (const update of statusUpdates) orderStatusStamps[update.id] = update.stamp;
 
   const payload = {
     since: settings.lastPull || new Date(0).toISOString(),
     worker: worker || "Product manager",
     products: dirty.map(toServerProduct),
     deletedSlugs: deletes,
+    orderUpdates: statusUpdates.map((update) => ({ id: update.id, status: update.status })),
+    shopSales: sales.map((sale) => ({
+      clientId: sale.clientId,
+      items: sale.items.map((item) => ({
+        slug: item.slug,
+        quantity: item.quantity,
+        unitPrice: item.unitPrice,
+      })),
+      paymentMethod: sale.paymentMethod,
+      customerName: sale.customerName,
+      phone: sale.phone,
+      notes: sale.notes,
+    })),
   };
 
   try {
@@ -93,6 +114,8 @@ export async function runSync(worker: string): Promise<SyncResult> {
       revision?: string;
       products?: unknown[];
       categories?: unknown[];
+      orders?: unknown[];
+      saleResults?: { clientId: string; ok: boolean; orderId?: string; reference?: string; error?: string }[];
     };
 
     if (response.status === 401) {
@@ -107,15 +130,26 @@ export async function runSync(worker: string): Promise<SyncResult> {
       };
     }
 
-    applySnapshot(data as Parameters<typeof applySnapshot>[0], { productStamps, deletedSlugs: deletes });
+    applySnapshot(data as Parameters<typeof applySnapshot>[0], {
+      productStamps,
+      deletedSlugs: deletes,
+      orderStatusStamps,
+    });
+    const saleResults = data.saleResults ?? [];
+    removePendingSales(
+      saleResults
+        .filter((result) => result && result.clientId)
+        .map((result) => result.clientId),
+    );
     setSetting("lastSyncAt", new Date().toISOString());
     if (data.revision) setSetting("lastRevision", data.revision);
 
     return {
       ok: true,
-      pushed: dirty.length + deletes.length,
+      pushed: dirty.length + deletes.length + statusUpdates.length + sales.length,
       serverTime: data.serverTime,
       at,
+      saleResults,
     };
   } catch (error) {
     return {

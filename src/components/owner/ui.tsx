@@ -1,7 +1,28 @@
 import type { ReactNode } from "react";
-import { Banknote, Download } from "lucide-react";
+import { Banknote, Download, Globe, Store } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { STATUS_LABELS, STATUS_STYLES } from "@/lib/owner-format";
+
+export function ChannelPill({ channel }: { channel: string }) {
+  const shop = channel === "shop";
+  return (
+    <span
+      className={cn(
+        "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[0.66rem] font-medium",
+        shop
+          ? "border-moss/30 bg-moss/15 text-pine"
+          : "border-line bg-shell/70 text-forest",
+      )}
+    >
+      {shop ? (
+        <Store className="size-3" aria-hidden />
+      ) : (
+        <Globe className="size-3" aria-hidden />
+      )}
+      {shop ? "Shop" : "Website"}
+    </span>
+  );
+}
 
 export function ExportLink({ href, label = "Export CSV" }: { href: string; label?: string }) {
   return (

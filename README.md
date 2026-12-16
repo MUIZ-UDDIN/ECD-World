@@ -46,7 +46,7 @@ Generate a key: `node -e "console.log(require('crypto').randomBytes(24).toString
 
 ## Desktop app — ECD World Manager (Product Manager)
 
-Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.1.0.exe` (Windows x64, ~118 MB)
+Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.2.0.exe` (Windows x64, ~118 MB)
 
 The desktop app is **Product Manager only**. Everything the owner needs (dashboard, orders, profit,
 payments, stock overview, worker activity, CSV exports) lives on the online dashboard at `/owner`.
@@ -55,33 +55,39 @@ payments, stock overview, worker activity, CSV exports) lives on the online dash
 
 | Screen | What it does |
 | --- | --- |
-| **Products** | Search, paginate, add/edit/delete, price or *price on request*, stock count + in/out toggle, collections, published/featured flags, images (upload from PC → WebP, reorder, cover) |
-| **Sidebar** | Sync status, **Sync now**, **Change PIN**, **Sign out**, and who is signed in |
+| **Record sale** | Counter (POS) entry: pick in-stock products, set quantity and unit price (products with price on request get a price at the counter), choose Cash / Card / Online transfer, optional walk-in customer/phone, complete sale → **stock is reduced immediately**, receipt shows the ECD reference, today's totals by payment method + recent shop sales list. Sales sync as `channel: "shop"` orders and appear on the owner dashboard. |
+| **Orders** | Local cache of website orders + shop sales, live-refreshed. Channel filters (All / Website / Shop), status filter, item checklist to prepare, status dropdown (new → confirmed → packed → shipped → delivered / cancelled) which syncs back to the website and logs worker activity. |
+| **Products** | Search, paginate, add/edit/delete, price or *price on request*, stock count + in/out toggle, collections, published/featured flags, images (upload from PC → WebP, reorder, cover). Cost prices never shown. |
+| **Sidebar** | Record sale / Orders / Products, signed in as name + @username, sync status, **Sync now**, **Sign out** |
 
 ### Access
 
-- The app always opens straight to the **login screen** (no first-time setup screen). Enter your
-  name and, once a PIN is set, your PIN. The name is sent with every sync (`worker`) so the owner's
-  activity feed shows who added or changed each product.
-- **PIN is optional at first:** if no PIN exists yet you can sign in with just your name, then set one
-  from **Change PIN** in the sidebar (`ChangePinModal` shows "Set a PIN" and skips the current-PIN
-  field). Once set, every sign-in asks for the PIN (4–8 digits, scrypt-hashed on the PC; 5 wrong
-  attempts locks for a minute) and Change PIN requires the current PIN.
-- **Session lifetime:** minimizing or losing focus keeps you signed in; closing and reopening the app
-  requires signing in again (the session lives in main-process memory only).
+- Accounts are created by the owner on the online **Team** page (`/owner/team`): name, username and password.
+- Desktop login = **username + password** verified by the website (`POST /api/staff/login`). There is no
+  local PIN, no setup screen and **no Change PIN** option on the desktop — the worker receives their
+  username/password from the owner.
+- **Session lifetime:** app opens at the login screen; minimizing keeps you signed in; closing and
+  reopening requires signing in again. If the owner pauses or deletes the account, the app signs out
+  automatically on the next heartbeat (every 20s).
+- Presence: a heartbeat updates `lastSeenAt`; the owner sees **Online / Offline**, last login and last
+  seen on the Team page (online = seen within 75s).
 - Main process enforces everything: every IPC handler requires a signed-in session, cost prices are
   stripped from product data (the existing cost is preserved when saving), and the sync key never
   reaches the renderer.
-- The desktop app **no longer stores orders or customer data locally** — tables from older versions are
-  dropped on first launch. Sync URL and key are preconfigured in the build, so there is no Settings
-  screen on the shop PC.
+- Sync URL and key are preconfigured in the build (no Settings screen on the shop PC).
 
 ### Offline-first sync
 
-- Products and categories are stored in `%APPDATA%/ECD World Manager/ecdworld.db` (SQLite). No orders
-  or customer data are stored on the shop PC.
-- Editing a product or toggling stock sets a `dirty` flag; deletions are queued in `pending_deletes`.
-  Every save / stock toggle / delete is pushed immediately (`onSync` after the action).
+- `%APPDATA%/ECD World Manager/ecdworld.db` (SQLite) holds products, categories and an orders cache
+  (website orders + shop sales; the cache resets once on upgrade to refetch all orders).
+- Editing a product or toggling stock sets a `dirty` flag; deletions are queued in `pending_deletes`;
+  order status changes queue in `pending_order_status`; completed counter sales queue in
+  `pending_sales` (stock already reduced locally). Every sale / status update / edit triggers a sync
+  immediately.
+- **Shop sales (`shopSales`):** the desktop sends each pending sale with a `clientId`; the server
+  validates stock, creates an order with `channel: "shop"`, `clientRef` (idempotency), status
+  `delivered`, decrements tracked product stock, logs `Shop sale ECD-…` activity under the worker and
+  returns `saleResults`; desktop removes resolved pending sales from the queue.
 - Syncs are **serialized in a queue** — if a sync is already running (launch/background), a save's
   sync runs right behind it instead of being dropped. Edits made while a sync is in flight are
   preserved when the snapshot is applied and pushed automatically in a follow-up pass (no data loss).
@@ -109,22 +115,27 @@ The owner can check the shop from any phone or browser — no install needed:
   (Cash / Card / Online transfer) for the chosen range - **Last 7 / 30 / 90 days, This month, All time or a
   custom From -> To range picked from a calendar popover** - plus recent orders, worker activity feed, top
   products, low stock. Custom ranges chart daily (<=31 days), weekly (<=183 days) or monthly.
-- **Orders:** filter by status (pills on desktop, a brand-styled dropdown menu on mobile), search, open an
-  order, change status and payment method (logged as "Owner").
-- **Stock:** read-only list; each product banner is clickable and opens a detail popup (image gallery,
-  stock/published/featured/sale pills, price, cost price, regular price, SKU, slug, last updated,
-  collections, short + full description, and a "View on website" link for published products).
-- **Activity:** audit trail of every product edit/delete, order and payment update, plus three insight
-  cards (Payment methods · last 30 days, Top products · last 30 days, Low stock). Filters (pills on
-  desktop, brand dropdown on mobile): All activity / Orders / Payments / Top products / Worker activity
-  / Low stock (CSV export respects the filter and includes a Read column). Each entry has read/unread
-  state (`ActivityLog.read`) with per-row toggle + delete, checkboxes with Select all, bulk Mark
-  read / Mark unread, Delete selected, Delete all and a brand confirmation dialog. The header
-  **notification bell** shows the unread count, opens a dropdown of the 5 latest activities with
-  unread dots, per-item read/unread + delete actions, Mark all read and a See more button; visiting
-  the Activity page marks everything read.
+- **Orders:** filter by status AND channel — **Website vs Shop** (pills on desktop, two brand-styled
+  dropdowns on mobile), search, open an order (channel badge "Order came from"), change status and
+  payment method (logged as "Owner"). CSV export adds a Channel column.
+- **Stock:** read-only list; each product banner is clickable and opens a rounded detail popup (all
+  corners rounded, image gallery, stock/published/featured/sale pills, price, cost price, regular
+  price, full wrapping SKU/slug, last updated, collections, description spanning the full width once
+  duplicates are collapsed, and a "View on website" link). Opening the popup locks background scroll;
+  Esc/backdrop closes and restores it.
+- **Team (`/owner/team`):** create desktop accounts (name + unique username + password min 6 chars),
+  reset password, pause/activate, delete (brand confirm dialog); live **Online / Offline** status,
+  last login and last seen. Heartbeat updates `lastSeenAt`; online = within 75s.
+- **Activity:** audit trail with filters (pills desktop, brand dropdown mobile): All activity / Orders
+  / Payments / Top products / Worker activity / Low stock (CSV respects filter + Read column). Each
+  entry has read/unread state (`ActivityLog.read`) with per-row toggle + delete, checkboxes with Select
+  all, bulk Mark read / Mark unread, Delete selected, Delete all and a brand confirmation dialog.
+  The header **notification bell** shows the unread count, opens a dropdown of the 5 latest activities
+  with unread dots, per-item read/unread + delete actions, Mark all read and See more; visiting the
+  Activity page marks everything read. Dashboard insight cards are not repeated on Activity anymore.
 - **Cursor pointer** on buttons/selects across the dashboard (base CSS rule) including the bell.
-- **Floating pill navigation** (fixed bottom centre, PWA-safe area aware) on mobile and desktop.
+- **Floating pill navigation** with 5 tabs (Overview / Orders / Stock / Team / Activity) — stacked
+  icons+labels on mobile, pills on desktop.
 - **CSV export:** Export menu on Overview lets you pick the report (summary, revenue by period, orders,
   payment methods, top products, stock, activity), choose **Current range or Custom From -> To dates** and
   Download CSV. Export CSV buttons on Orders (respects status/search), Stock (respects search) and Activity.
@@ -161,9 +172,12 @@ All endpoints require `Authorization: Bearer <SYNC_KEY>`.
 | --- | --- |
 | `GET /api/sync` | Connectivity test → `{ ok, counts }` |
 | `GET /api/sync/ping` | Realtime change detector → `{ revision, serverTime }` |
-| `POST /api/sync` | Body `{ since, worker, products[], deletedSlugs[], orderUpdates[{ id, status, paymentMethod }] }` → applies changes, writes `ActivityLog` rows (worker attribution + product diff), returns `{ serverTime, revision, products, categories, orders, settings }` |
+| `POST /api/sync` | Body `{ since, worker, products[], deletedSlugs[], orderUpdates[{ id, status, paymentMethod }], shopSales[{ clientId, items[{ slug, quantity, unitPrice }], paymentMethod, customerName?, phone?, notes? }] }` → applies shop sales (validates stock, creates `channel: "shop"` orders with `clientRef`, decrements stock, activity), products, deletions, order updates; returns `{ serverTime, revision, saleResults, products, categories, orders (with channel + clientRef), settings }` |
 | `POST /api/sync/upload` | multipart `file` → resized WebP stored in Postgres → `{ url }` |
 | `GET /api/images/[id]` | Serves an uploaded product photo |
+| `POST /api/staff/login` | Body `{ username, password }` → verifies `StaffUser` (scrypt), rate-limited, sets `lastLoginAt`/`lastSeenAt`, returns `{ ok, token, staff }` |
+| `POST /api/staff/heartbeat` | Bearer staff token → updates `lastSeenAt`; 401 if account disabled/deleted (desktop force signs out) |
+| `POST /api/staff/logout` | Bearer staff token → clears `lastSeenAt` (offline immediately) |
 
 Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, used by the open dashboard to auto-refresh.
 
@@ -208,7 +222,7 @@ desktop/
   src/main/              Electron main: db (node:sqlite), sync, IPC, window
   src/preload/           contextBridge API (window.ecd)
   src/shared/types.ts    shared types
-  src/renderer/          React UI (Products, Setup/Login, Change PIN)
+  src/renderer/          React UI (Sales, Orders, Products, Login)
   resources/icon.png     app icon
 ```
 
@@ -265,6 +279,15 @@ desktop/
   rows (mobile branded dropdown + desktop pills) and Export CSV carries `filter=`; checkboxes + bulk Mark
   unread + Delete selected + Delete all + single delete with brand confirm dialog; stock banner opens detail
   popup on mobile/desktop (z-index 60 above nav), Esc closes. Test data cleaned afterwards.
+- Desktop v2.2.0 + owner v5 (local e2e): Team page create account @rashid (offline), API login + heartbeat →
+  Team auto-refreshes Online, pause/activate; website order + shop sale seeded (Pink Tower stock 5 → 3);
+  Orders page shows both channels, mobile channel dropdown → `?channel=shop`, CSV has Channel column,
+  order detail shows "Order came from"; Activity insight cards removed, shop sale logged; stock modal
+  corners all 24px, body scroll locked/restored, description full width (ratio 0.85 incl. padding),
+  slug full with wrap; desktop staff login (wrong password rejected), heartbeat updates lastSeenAt,
+  Sale recorded ECD-2026-0003 Card ₨1,000 → Pink stock 1, activity attributed to Rashid, Orders page
+  Website/Shop filters, status new → packed pushed + logged, incoming website order ECD-2026-0004
+  auto-appeared, sign out/reopen requires login. Test data cleaned (0 orders/activity/staff).
 - Desktop v2.1.0 login/PIN flow (local e2e): fresh install opens directly at login (no setup screen, no PIN
   field, hint shown); empty name rejected; sign-in with name only works; Change PIN opens "Set a PIN" modal
   (no current PIN field), sets PIN, shows toast; minimize → restore keeps session on Products; sign out

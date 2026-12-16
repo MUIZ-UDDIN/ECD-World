@@ -1,12 +1,33 @@
 import { DatabaseSync } from "node:sqlite";
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { Category, LocalProduct, ProductInput, ProductsPage, Settings } from "../shared/types";
+import type {
+  Category,
+  LocalProduct,
+  Order,
+  OrderItem,
+  OrderStatus,
+  PendingSale,
+  ProductInput,
+  ProductsPage,
+  SaleInput,
+  Settings,
+} from "../shared/types";
 
 declare const __DEFAULT_SYNC_KEY__: string;
 
 let db: DatabaseSync;
 let dbFile = "";
+
+export const ORDER_STATUSES: OrderStatus[] = [
+  "new",
+  "confirmed",
+  "packed",
+  "shipped",
+  "delivered",
+  "cancelled",
+];
 
 export function slugify(value: string) {
   return value
@@ -53,10 +74,47 @@ export function initDb(file: string) {
     CREATE TABLE IF NOT EXISTS pending_deletes (slug TEXT PRIMARY KEY);
   `);
 
-  // The desktop app is product-manager only now. Purge any order/customer
-  // tables left over from the older two-role version so the shop PC holds
-  // nothing but the product catalogue.
-  db.exec("DROP TABLE IF EXISTS orders; DROP TABLE IF EXISTS pending_order_status;");
+  // Orders cache: create or migrate. Older versions dropped/omitted columns, so
+  // reset the order cache and refetch everything once on upgrade.
+  const orderCols = db.prepare("PRAGMA table_info(orders)").all() as { name: string }[];
+  const hasOrdersTable = orderCols.length > 0;
+  const needsOrdersReset =
+    !hasOrdersTable ||
+    !orderCols.some((column) => column.name === "channel") ||
+    !orderCols.some((column) => column.name === "client_ref");
+  if (hasOrdersTable && needsOrdersReset) {
+    db.exec("DROP TABLE orders");
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS orders (
+      id TEXT PRIMARY KEY,
+      reference TEXT,
+      channel TEXT DEFAULT 'website',
+      client_ref TEXT,
+      status TEXT DEFAULT 'new',
+      customer_name TEXT,
+      phone TEXT,
+      city TEXT,
+      address TEXT,
+      notes TEXT,
+      payment_method TEXT,
+      subtotal INTEGER DEFAULT 0,
+      quote_count INTEGER DEFAULT 0,
+      created_at TEXT,
+      updated_at TEXT,
+      items TEXT DEFAULT '[]'
+    );
+    CREATE TABLE IF NOT EXISTS pending_order_status (
+      id TEXT PRIMARY KEY, status TEXT, updated_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS pending_sales (
+      client_id TEXT PRIMARY KEY, payload TEXT, created_at TEXT
+    );
+  `);
+
+  // Local PINs from older versions are no longer used (owner-managed logins now).
+  db.exec("delete from meta where key in ('pin:owner', 'pin:manager')");
+  if (needsOrdersReset) setSetting("lastPull", "");
 
   if (getSetting("serverUrl") === null) setSetting("serverUrl", "https://ecd-world.vercel.app");
   if (getSetting("syncKey") === null) {
@@ -156,7 +214,6 @@ export function saveProduct(input: ProductInput): LocalProduct {
     db.prepare("delete from products where slug = ?").run(input.originalSlug);
     db.prepare("insert or replace into pending_deletes (slug) values (?)").run(input.originalSlug);
   }
-  // Saving this slug cancels any earlier pending delete for it.
   db.prepare("delete from pending_deletes where slug = ?").run(slug);
   const now = new Date().toISOString();
   db.prepare(
@@ -212,12 +269,220 @@ export function getCategories(): Category[] {
     .all() as unknown as Category[];
 }
 
+/* -------------------------------------------------------------------- orders --- */
+
+type OrderRow = {
+  id: string;
+  reference: string;
+  channel: string | null;
+  client_ref: string | null;
+  status: string;
+  customer_name: string;
+  phone: string;
+  city: string;
+  address: string;
+  notes: string | null;
+  payment_method: string;
+  subtotal: number;
+  quote_count: number;
+  created_at: string;
+  updated_at: string;
+  items: string;
+};
+
+function mapOrder(row: OrderRow): Order {
+  return {
+    id: row.id,
+    reference: row.reference,
+    channel: row.channel || "website",
+    status: row.status as OrderStatus,
+    customerName: row.customer_name,
+    phone: row.phone,
+    city: row.city,
+    address: row.address,
+    notes: row.notes,
+    paymentMethod: row.payment_method,
+    subtotal: row.subtotal,
+    quoteCount: row.quote_count,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at,
+    items: JSON.parse(row.items ?? "[]"),
+  };
+}
+
+export function listOrders({
+  status = "all",
+  channel = "all",
+  q = "",
+}: { status?: string; channel?: string; q?: string } = {}): Order[] {
+  const rows = db.prepare("select * from orders order by created_at desc").all() as unknown as OrderRow[];
+  const term = q.trim().toLowerCase();
+  return rows
+    .map(mapOrder)
+    .filter((order) => {
+      if (status !== "all" && order.status !== status) return false;
+      if (channel !== "all" && order.channel !== channel) return false;
+      if (!term) return true;
+      return [order.reference, order.customerName, order.phone, order.city]
+        .join(" ")
+        .toLowerCase()
+        .includes(term);
+    });
+}
+
+export function getOrder(id: string): Order | null {
+  const row = db.prepare("select * from orders where id = ?").get(id) as OrderRow | undefined;
+  return row ? mapOrder(row) : null;
+}
+
+export function getOrderByClientRef(clientRef: string): Order | null {
+  const row = db.prepare("select * from orders where client_ref = ?").get(clientRef) as
+    | OrderRow
+    | undefined;
+  return row ? mapOrder(row) : null;
+}
+
+export function setOrderStatus(id: string, status: OrderStatus) {
+  if (!ORDER_STATUSES.includes(status)) return;
+  const now = new Date().toISOString();
+  db.prepare("update orders set status = ?, updated_at = ? where id = ?").run(status, now, id);
+  db.prepare(
+    `insert into pending_order_status (id, status, updated_at) values (?, ?, ?)
+     on conflict(id) do update set status = excluded.status, updated_at = excluded.updated_at`,
+  ).run(id, status, now);
+}
+
+export function pendingOrderUpdates(): { id: string; status: string; stamp: string }[] {
+  return db
+    .prepare("select id, status, coalesce(updated_at, '') as stamp from pending_order_status")
+    .all() as unknown as { id: string; status: string; stamp: string }[];
+}
+
+export function clearSentOrderStatuses(sent: Record<string, string>) {
+  const statement = db.prepare(
+    "delete from pending_order_status where id = ? and coalesce(updated_at, '') = ?",
+  );
+  for (const [id, stamp] of Object.entries(sent)) statement.run(id, stamp);
+}
+
+/* ----------------------------------------------------------------- shop sales --- */
+
+type PendingSaleRow = { client_id: string; payload: string; created_at: string };
+
+export function pendingSales(): PendingSale[] {
+  const rows = db
+    .prepare("select client_id, payload, created_at from pending_sales order by created_at asc")
+    .all() as unknown as PendingSaleRow[];
+  return rows.flatMap((row) => {
+    try {
+      return [JSON.parse(row.payload) as PendingSale];
+    } catch {
+      return [];
+    }
+  });
+}
+
+export function removePendingSales(clientIds: string[]) {
+  if (clientIds.length === 0) return;
+  const statement = db.prepare("delete from pending_sales where client_id = ?");
+  for (const id of clientIds) statement.run(id);
+}
+
+/**
+ * Validates a counter sale against local stock, decrements tracked stock right
+ * away and queues the sale for sync. Returns the pending sale payload.
+ */
+export function prepareLocalSale(
+  input: SaleInput,
+): { ok: true; sale: PendingSale } | { ok: false; error: string } {
+  const rawItems = Array.isArray(input?.items) ? input.items : [];
+  if (rawItems.length === 0) return { ok: false, error: "Add at least one product to the sale." };
+
+  const merged = new Map<string, { quantity: number; unitPrice: number }>();
+  for (const item of rawItems) {
+    const slug = String(item?.slug ?? "");
+    const quantity = Math.max(1, Math.min(99, Number.parseInt(String(item?.quantity ?? 1), 10) || 1));
+    const unitPrice = Number(item?.unitPrice);
+    if (!slug) return { ok: false, error: "A product in the sale is missing." };
+    if (!Number.isFinite(unitPrice) || unitPrice < 0) {
+      return { ok: false, error: "Enter a valid price for every item." };
+    }
+    const current = merged.get(slug);
+    if (current) {
+      current.quantity += quantity;
+    } else {
+      merged.set(slug, { quantity, unitPrice: Math.round(unitPrice) });
+    }
+  }
+
+  const lines: PendingSale["items"] = [];
+  const updates: { slug: string; stock: number; inStock: number }[] = [];
+
+  for (const [slug, entry] of merged) {
+    const product = getProduct(slug);
+    if (!product) return { ok: false, error: "A product in the sale no longer exists." };
+    if (!product.inStock) return { ok: false, error: `${product.name} is out of stock.` };
+    if (product.stock !== null && product.stock < entry.quantity) {
+      return {
+        ok: false,
+        error: `${product.name} only has ${product.stock} left in stock.`,
+      };
+    }
+    if (product.stock !== null) {
+      const next = Math.max(0, product.stock - entry.quantity);
+      updates.push({ slug, stock: next, inStock: next > 0 ? 1 : 0 });
+    }
+    lines.push({
+      slug,
+      name: product.name,
+      quantity: entry.quantity,
+      unitPrice: entry.unitPrice,
+    });
+  }
+
+  const paymentMethod = ["Cash", "Card", "Online transfer"].includes(String(input.paymentMethod))
+    ? String(input.paymentMethod)
+    : "Cash";
+  const now = new Date().toISOString();
+  const sale: PendingSale = {
+    clientId: randomUUID(),
+    createdAt: now,
+    paymentMethod,
+    customerName: String(input.customerName ?? "").trim().slice(0, 120) || "Walk-in customer",
+    phone: String(input.phone ?? "").trim().slice(0, 40),
+    notes: String(input.notes ?? "").trim().slice(0, 1000),
+    subtotal: lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0),
+    items: lines,
+  };
+
+  db.exec("BEGIN");
+  try {
+    const update = db.prepare(
+      "update products set stock = ?, in_stock = ?, updated_at = ? where slug = ?",
+    );
+    for (const item of updates) update.run(item.stock, item.inStock, now, item.slug);
+    db.prepare("insert into pending_sales (client_id, payload, created_at) values (?, ?, ?)").run(
+      sale.clientId,
+      JSON.stringify(sale),
+      now,
+    );
+    db.exec("COMMIT");
+  } catch (error) {
+    db.exec("ROLLBACK");
+    return { ok: false, error: "Could not save the sale on this PC." };
+  }
+
+  return { ok: true, sale };
+}
+
 /* ------------------------------------------------------------------ sync I/O --- */
 
 export function hasPendingChanges(): boolean {
   const products = db.prepare("select count(*) as n from products where dirty = 1").get() as { n: number };
   const deletes = db.prepare("select count(*) as n from pending_deletes").get() as { n: number };
-  return Number(products.n) + Number(deletes.n) > 0;
+  const statuses = db.prepare("select count(*) as n from pending_order_status").get() as { n: number };
+  const sales = db.prepare("select count(*) as n from pending_sales").get() as { n: number };
+  return Number(products.n) + Number(deletes.n) + Number(statuses.n) + Number(sales.n) > 0;
 }
 
 export function dirtyProducts(): LocalProduct[] {
@@ -250,13 +515,37 @@ type ServerProduct = {
   updatedAt?: string;
 };
 
+type ServerOrder = {
+  id: string;
+  reference: string;
+  channel?: string;
+  clientRef?: string | null;
+  status: string;
+  customerName: string;
+  phone: string;
+  city: string;
+  address: string;
+  notes: string | null;
+  paymentMethod: string;
+  subtotal: number;
+  quoteCount: number;
+  createdAt: string;
+  updatedAt: string;
+  items: OrderItem[];
+};
+
 export function applySnapshot(
   snapshot: {
     serverTime: string;
     products: ServerProduct[];
     categories: Category[];
+    orders?: ServerOrder[];
   },
-  sent: { productStamps: Record<string, string>; deletedSlugs: string[] },
+  sent: {
+    productStamps: Record<string, string>;
+    deletedSlugs: string[];
+    orderStatusStamps: Record<string, string>;
+  },
 ) {
   const now = new Date().toISOString();
   db.exec("BEGIN");
@@ -336,6 +625,44 @@ export function applySnapshot(
     db.prepare("delete from pending_deletes").run();
     const insertDelete = db.prepare("insert into pending_deletes (slug) values (?)");
     for (const slug of keepDeletes) insertDelete.run(slug);
+
+    // Merge orders (website + shop sales) into the local cache.
+    const upsertOrder = db.prepare(
+      `insert into orders
+        (id, reference, channel, client_ref, status, customer_name, phone, city, address, notes,
+         payment_method, subtotal, quote_count, created_at, updated_at, items)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       on conflict(id) do update set
+         reference = excluded.reference, channel = excluded.channel, client_ref = excluded.client_ref,
+         status = excluded.status, customer_name = excluded.customer_name, phone = excluded.phone,
+         city = excluded.city, address = excluded.address, notes = excluded.notes,
+         payment_method = excluded.payment_method, subtotal = excluded.subtotal,
+         quote_count = excluded.quote_count, created_at = excluded.created_at,
+         updated_at = excluded.updated_at, items = excluded.items`,
+    );
+    for (const order of snapshot.orders ?? []) {
+      upsertOrder.run(
+        order.id,
+        order.reference,
+        order.channel === "shop" ? "shop" : "website",
+        order.clientRef ?? null,
+        order.status,
+        order.customerName,
+        order.phone,
+        order.city,
+        order.address,
+        order.notes ?? null,
+        order.paymentMethod,
+        order.subtotal,
+        order.quoteCount,
+        order.createdAt,
+        order.updatedAt,
+        JSON.stringify(order.items ?? []),
+      );
+    }
+
+    // Clear only the status updates that were actually sent; keep any made while syncing.
+    clearSentOrderStatuses(sent.orderStatusStamps);
 
     setSetting("lastPull", snapshot.serverTime);
     db.exec("COMMIT");

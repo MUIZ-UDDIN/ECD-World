@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
+import { nextOrderReference } from "@/lib/order-ref";
 import { clientIp, checkRateLimit, recordFailure } from "@/lib/rate-limit";
 
 export const runtime = "nodejs";
@@ -22,20 +23,6 @@ const schema = z.object({
     .min(1)
     .max(100),
 });
-
-async function nextReference() {
-  const year = new Date().getFullYear();
-  const startOfYear = new Date(year, 0, 1);
-  const used = await prisma.order.findMany({
-    where: { createdAt: { gte: startOfYear } },
-    select: { reference: true },
-  });
-  const numbers = used
-    .map((order) => Number.parseInt(order.reference.split("-").pop() ?? "", 10))
-    .filter((value) => Number.isFinite(value));
-  const next = (numbers.length ? Math.max(...numbers) : 0) + 1;
-  return `ECD-${year}-${String(next).padStart(4, "0")}`;
-}
 
 export async function POST(request: Request) {
   const ip = clientIp(request.headers);
@@ -113,17 +100,12 @@ export async function POST(request: Request) {
   );
   const quoteCount = lines.filter((line) => line.unitPrice === null).length;
 
-  let reference = await nextReference();
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    const clash = await prisma.order.findUnique({ where: { reference } });
-    if (!clash) break;
-    const parsedNumber = Number.parseInt(reference.split("-").pop() ?? "0", 10) + 1;
-    reference = `ECD-${new Date().getFullYear()}-${String(parsedNumber).padStart(4, "0")}`;
-  }
+  const reference = await nextOrderReference();
 
   const order = await prisma.order.create({
     data: {
       reference,
+      channel: "website",
       customerName: customer.customerName,
       phone: customer.phone,
       city: customer.city,

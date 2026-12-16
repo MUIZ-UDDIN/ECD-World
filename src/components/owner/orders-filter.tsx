@@ -8,7 +8,15 @@ import { STATUS_LABELS } from "@/lib/owner-format";
 
 const STATUSES = ["all", "new", "confirmed", "packed", "shipped", "delivered", "cancelled"];
 
-export function OrdersFilter({ active, q }: { active: string; q: string }) {
+export function OrdersFilter({
+  active,
+  q,
+  channel = "all",
+}: {
+  active: string;
+  q: string;
+  channel?: string;
+}) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
@@ -34,6 +42,7 @@ export function OrdersFilter({ active, q }: { active: string; q: string }) {
     if (status === active) return;
     const params = new URLSearchParams();
     if (status !== "all") params.set("status", status);
+    if (channel !== "all") params.set("channel", channel);
     if (q) params.set("q", q);
     const query = params.toString();
     router.push(`/owner/orders${query ? `?${query}` : ""}`);

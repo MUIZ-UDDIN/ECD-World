@@ -1,0 +1,567 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  CheckCircle2,
+  Minus,
+  Plus,
+  Search,
+  ShoppingBag,
+  Trash2,
+  WifiOff,
+} from "lucide-react";
+import type {
+  LocalProduct,
+  Order,
+  PendingSale,
+  SaleRecordResult,
+} from "../../../shared/types";
+import { Button, Card, Input, PageHeader, Spinner } from "../components/ui";
+import { cn, formatDateTime, formatPrice } from "../lib/format";
+
+const PAYMENT_METHODS = ["Cash", "Card", "Online transfer"] as const;
+
+type CartLine = {
+  slug: string;
+  name: string;
+  quantity: number;
+  unitPrice: string;
+  stock: number | null;
+};
+
+function stockLabel(product: LocalProduct) {
+  if (!product.inStock) return "Out of stock";
+  if (product.stock === null) return "In stock";
+  return `${product.stock} left`;
+}
+
+function isToday(iso: string) {
+  const date = new Date(iso);
+  return date.toDateString() === new Date().toDateString();
+}
+
+export default function Sales({
+  refreshKey,
+  onToast,
+  onSync,
+}: {
+  refreshKey: number;
+  onToast: (message: string) => void;
+  onSync: () => void;
+}) {
+  const [products, setProducts] = useState<LocalProduct[]>([]);
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [query, setQuery] = useState("");
+  const [cart, setCart] = useState<CartLine[]>([]);
+  const [paymentMethod, setPaymentMethod] = useState<string>("Cash");
+  const [customerName, setCustomerName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [receipt, setReceipt] = useState<{
+    queued: boolean;
+    order?: Order;
+    sale?: PendingSale;
+  } | null>(null);
+
+  const load = useCallback(async () => {
+    const [productPage, shopOrders] = await Promise.all([
+      window.ecd.products.list({ page: 1, pageSize: 500 }),
+      window.ecd.orders.list({ channel: "shop" }),
+    ]);
+    setProducts(productPage.items);
+    setOrders(shopOrders);
+    setLoading(false);
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load, refreshKey]);
+
+  const filtered = useMemo(() => {
+    const term = query.trim().toLowerCase();
+    return products
+      .filter((product) => product.inStock)
+      .filter((product) => {
+        if (!term) return true;
+        return [product.name, product.sku, product.slug]
+          .join(" ")
+          .toLowerCase()
+          .includes(term);
+      })
+      .slice(0, 40);
+  }, [products, query]);
+
+  const total = cart.reduce(
+    (sum, line) => sum + (Number.parseInt(line.unitPrice || "0", 10) || 0) * line.quantity,
+    0,
+  );
+
+  const addProduct = (product: LocalProduct) => {
+    setError(null);
+    setReceipt(null);
+    setCart((current) => {
+      const existing = current.find((line) => line.slug === product.slug);
+      if (existing) {
+        const max = product.stock ?? 99;
+        if (existing.quantity >= max) {
+          setError(`${product.name} only has ${max} in stock.`);
+          return current;
+        }
+        return current.map((line) =>
+          line.slug === product.slug ? { ...line, quantity: line.quantity + 1 } : line,
+        );
+      }
+      return [
+        ...current,
+        {
+          slug: product.slug,
+          name: product.name,
+          quantity: 1,
+          unitPrice: product.price === null ? "" : String(product.price),
+          stock: product.stock,
+        },
+      ];
+    });
+  };
+
+  const updateQuantity = (slug: string, next: number) => {
+    setCart((current) =>
+      current.map((line) => {
+        if (line.slug !== slug) return line;
+        const max = line.stock ?? 99;
+        const quantity = Math.min(max, Math.max(1, Number.isFinite(next) ? next : 1));
+        return { ...line, quantity };
+      }),
+    );
+  };
+
+  const updatePrice = (slug: string, value: string) => {
+    setError(null);
+    setCart((current) =>
+      current.map((line) =>
+        line.slug === slug ? { ...line, unitPrice: value.replace(/\D/g, "").slice(0, 9) } : line,
+      ),
+    );
+  };
+
+  const removeLine = (slug: string) => {
+    setCart((current) => current.filter((line) => line.slug !== slug));
+  };
+
+  const completeSale = async () => {
+    setError(null);
+    if (cart.length === 0) {
+      setError("Add at least one product to the sale.");
+      return;
+    }
+    for (const line of cart) {
+      if (line.unitPrice.trim() === "") {
+        setError(`Enter a price for ${line.name}.`);
+        return;
+      }
+    }
+    setBusy(true);
+    try {
+      const result: SaleRecordResult = await window.ecd.sales.create({
+        items: cart.map((line) => ({
+          slug: line.slug,
+          quantity: line.quantity,
+          unitPrice: Number.parseInt(line.unitPrice, 10) || 0,
+        })),
+        paymentMethod,
+        customerName,
+        phone,
+      });
+      if (!result.ok) {
+        setError(result.error ?? "Could not record the sale.");
+        void load();
+        return;
+      }
+      setReceipt({ queued: Boolean(result.queued), order: result.order, sale: result.sale });
+      setCart([]);
+      setCustomerName("");
+      setPhone("");
+      setPaymentMethod("Cash");
+      onToast(
+        result.queued
+          ? "Sale saved — it will sync when back online."
+          : `Sale recorded · ${result.order?.reference ?? ""}`,
+      );
+      void load();
+      onSync();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const todayOrders = orders.filter(
+    (order) => isToday(order.createdAt) && order.status !== "cancelled",
+  );
+  const paymentTotals = PAYMENT_METHODS.map((method) => ({
+    method,
+    total: todayOrders
+      .filter((order) => order.paymentMethod === method)
+      .reduce((sum, order) => sum + order.subtotal, 0),
+  }));
+  const todayTotal = todayOrders.reduce((sum, order) => sum + order.subtotal, 0);
+
+  return (
+    <div className="mx-auto max-w-6xl px-8 py-8">
+      <PageHeader
+        eyebrow="Counter"
+        title="Record a sale"
+        description="Enter what was sold at the shop and how it was paid. Stock is reduced automatically and the owner sees every sale on the dashboard."
+      />
+
+      {receipt && (
+        <Card className="mb-4 border-moss/35 bg-moss/5 p-5">
+          <div className="flex flex-wrap items-start justify-between gap-4">
+            <div className="flex items-start gap-3">
+              <span
+                className={cn(
+                  "flex size-10 shrink-0 items-center justify-center rounded-full",
+                  receipt.queued ? "bg-cream text-clay" : "bg-moss/20 text-pine",
+                )}
+              >
+                {receipt.queued ? (
+                  <WifiOff className="size-5" aria-hidden />
+                ) : (
+                  <CheckCircle2 className="size-5" aria-hidden />
+                )}
+              </span>
+              <div>
+                <p className="text-[0.62rem] font-semibold tracking-[0.16em] text-clay uppercase">
+                  {receipt.queued ? "Saved offline" : "Sale recorded"}
+                </p>
+                <h2 className="mt-0.5 font-display text-2xl leading-tight text-forest">
+                  {receipt.queued
+                    ? "Waiting to sync"
+                    : receipt.order?.reference ?? "Sale complete"}
+                </h2>
+                <p className="mt-1 text-[0.8rem] text-muted">
+                  {receipt.queued
+                    ? "This sale is stored on this PC with stock already reduced — it will sync automatically when the connection is back."
+                    : `${receipt.order?.paymentMethod ?? ""} · ${formatPrice(
+                        receipt.order?.subtotal ?? receipt.sale?.subtotal ?? 0,
+                      )} · stock updated`}
+                </p>
+                {(receipt.order?.items ?? receipt.sale?.items ?? []).length > 0 && (
+                  <ul className="mt-2 space-y-1 text-[0.78rem] text-ink">
+                    {(receipt.order?.items ?? receipt.sale?.items ?? []).map((item, index) => (
+                      <li key={`${item.name}-${index}`} className="flex gap-2">
+                        <span className="text-muted">{item.quantity} ×</span>
+                        <span>{item.name}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+            <Button variant="outline" size="sm" onClick={() => setReceipt(null)}>
+              New sale
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      <div className="grid gap-5 lg:grid-cols-[1fr_23rem]">
+        <Card className="p-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 className="text-[0.72rem] font-semibold tracking-[0.16em] text-muted uppercase">
+              Choose products
+            </h2>
+            <span className="text-[0.72rem] text-muted">
+              {filtered.length} available
+            </span>
+          </div>
+          <label className="relative mt-3 block">
+            <Search
+              className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
+              aria-hidden
+            />
+            <Input
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+              placeholder="Search by name, SKU or slug…"
+              className="pl-10"
+            />
+          </label>
+
+          <div className="mt-4 max-h-[26rem] space-y-2 overflow-y-auto pr-1">
+            {loading ? (
+              <p className="px-2 py-8 text-center text-[0.82rem] text-muted">Loading products…</p>
+            ) : filtered.length === 0 ? (
+              <p className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[0.82rem] text-muted">
+                {query
+                  ? "No in-stock products match that search."
+                  : "No products in stock right now. Sync or add stock in Products."}
+              </p>
+            ) : (
+              filtered.map((product) => {
+                const inCart = cart.find((line) => line.slug === product.slug);
+                const low = product.stock !== null && product.stock <= 5;
+                return (
+                  <button
+                    key={product.slug}
+                    type="button"
+                    onClick={() => addProduct(product)}
+                    className={cn(
+                      "flex w-full items-center justify-between gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors",
+                      inCart
+                        ? "border-forest/35 bg-shell/50"
+                        : "border-line bg-white/60 hover:border-forest/30 hover:bg-white",
+                    )}
+                  >
+                    <div className="min-w-0">
+                      <p className="truncate text-[0.84rem] font-medium text-ink">
+                        {product.name}
+                      </p>
+                      <p className="truncate text-[0.68rem] text-muted">
+                        {product.sku ? `${product.sku} · ` : ""}
+                        {product.price === null ? "Set price at sale" : formatPrice(product.price)}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <span
+                        className={cn(
+                          "rounded-full border px-2 py-0.5 text-[0.64rem] font-medium whitespace-nowrap",
+                          low
+                            ? "border-clay/25 bg-cream text-clay"
+                            : "border-moss/30 bg-moss/10 text-pine",
+                        )}
+                      >
+                        {stockLabel(product)}
+                      </span>
+                      <span
+                        className={cn(
+                          "flex size-7 items-center justify-center rounded-full",
+                          inCart ? "bg-forest text-cream" : "bg-shell text-forest",
+                        )}
+                      >
+                        {inCart ? (
+                          <span className="text-[0.66rem] font-semibold">{inCart.quantity}</span>
+                        ) : (
+                          <Plus className="size-3.5" aria-hidden />
+                        )}
+                      </span>
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+        </Card>
+
+        <Card className="h-fit p-5">
+          <div className="flex items-center justify-between">
+            <h2 className="text-[0.72rem] font-semibold tracking-[0.16em] text-muted uppercase">
+              This sale
+            </h2>
+            <span className="text-[0.72rem] text-muted">
+              {cart.reduce((sum, line) => sum + line.quantity, 0)} items
+            </span>
+          </div>
+
+          {cart.length === 0 ? (
+            <div className="mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center">
+              <ShoppingBag className="mx-auto size-6 text-muted/50" aria-hidden />
+              <p className="mt-2 text-[0.8rem] text-muted">
+                Pick products from the left to add them to this sale.
+              </p>
+            </div>
+          ) : (
+            <ul className="mt-3 space-y-2.5">
+              {cart.map((line) => (
+                <li key={line.slug} className="rounded-xl border border-line bg-white/70 p-3">
+                  <div className="flex items-start justify-between gap-2">
+                    <p className="min-w-0 flex-1 text-[0.8rem] font-medium text-ink">
+                      {line.name}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => removeLine(line.slug)}
+                      aria-label={`Remove ${line.name}`}
+                      className="rounded-full p-1 text-muted transition-colors hover:bg-blush/50 hover:text-clay"
+                    >
+                      <Trash2 className="size-3.5" />
+                    </button>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => updateQuantity(line.slug, line.quantity - 1)}
+                        aria-label="Decrease quantity"
+                        className="flex size-7 items-center justify-center rounded-full border border-line bg-white text-forest hover:bg-shell"
+                      >
+                        <Minus className="size-3" />
+                      </button>
+                      <input
+                        aria-label={`Quantity for ${line.name}`}
+                        inputMode="numeric"
+                        value={line.quantity}
+                        onChange={(event) =>
+                          updateQuantity(
+                            line.slug,
+                            Number.parseInt(event.target.value.replace(/\D/g, ""), 10) || 1,
+                          )
+                        }
+                        className="w-9 rounded-lg border border-line bg-white py-1 text-center text-[0.78rem] text-ink outline-none focus:border-forest"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => updateQuantity(line.slug, line.quantity + 1)}
+                        aria-label="Increase quantity"
+                        className="flex size-7 items-center justify-center rounded-full border border-line bg-white text-forest hover:bg-shell"
+                      >
+                        <Plus className="size-3" />
+                      </button>
+                      {line.stock !== null && (
+                        <span className="ml-1 text-[0.64rem] text-muted">of {line.stock}</span>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <span className="text-[0.72rem] text-muted">₨</span>
+                      <input
+                        aria-label={`Unit price for ${line.name}`}
+                        inputMode="numeric"
+                        value={line.unitPrice}
+                        onChange={(event) => updatePrice(line.slug, event.target.value)}
+                        placeholder="Price"
+                        className="w-20 rounded-lg border border-line bg-white px-2 py-1 text-right text-[0.78rem] text-ink outline-none focus:border-forest"
+                      />
+                    </div>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+
+          <div className="mt-4">
+            <p className="mb-1.5 text-[0.7rem] font-medium text-forest">Payment method</p>
+            <div className="grid grid-cols-3 gap-1.5">
+              {PAYMENT_METHODS.map((method) => (
+                <button
+                  key={method}
+                  type="button"
+                  onClick={() => setPaymentMethod(method)}
+                  aria-pressed={paymentMethod === method}
+                  className={cn(
+                    "rounded-xl border px-2 py-2 text-[0.72rem] font-medium transition-colors",
+                    paymentMethod === method
+                      ? "border-forest bg-forest text-cream"
+                      : "border-line bg-white/70 text-forest hover:border-forest/30",
+                  )}
+                >
+                  {method}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            <label className="block">
+              <span className="mb-1 block text-[0.68rem] text-muted">Customer (optional)</span>
+              <Input
+                value={customerName}
+                onChange={(event) => setCustomerName(event.target.value)}
+                placeholder="Walk-in"
+                className="py-2 text-[0.8rem]"
+              />
+            </label>
+            <label className="block">
+              <span className="mb-1 block text-[0.68rem] text-muted">Phone (optional)</span>
+              <Input
+                value={phone}
+                onChange={(event) => setPhone(event.target.value)}
+                placeholder="—"
+                className="py-2 text-[0.8rem]"
+              />
+            </label>
+          </div>
+
+          {error && (
+            <p role="alert" className="mt-3 rounded-xl bg-blush/50 px-3.5 py-2.5 text-[0.78rem] text-clay">
+              {error}
+            </p>
+          )}
+
+          <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+            <span className="text-[0.72rem] font-semibold tracking-[0.14em] text-muted uppercase">
+              Total
+            </span>
+            <span className="font-display text-2xl text-forest">{formatPrice(total)}</span>
+          </div>
+
+          <Button
+            onClick={() => void completeSale()}
+            disabled={busy || cart.length === 0}
+            size="lg"
+            className="mt-3 w-full"
+          >
+            {busy && <Spinner />}
+            Complete sale
+          </Button>
+          <p className="mt-2 text-center text-[0.68rem] text-muted">
+            Stock is reduced as soon as the sale is recorded.
+          </p>
+        </Card>
+      </div>
+
+      <div className="mt-6 grid gap-4 sm:grid-cols-4">
+        <Card className="p-4">
+          <p className="text-[0.62rem] font-semibold tracking-[0.14em] text-muted uppercase">
+            Today · {todayOrders.length} {todayOrders.length === 1 ? "sale" : "sales"}
+          </p>
+          <p className="mt-2 font-display text-2xl text-forest">{formatPrice(todayTotal)}</p>
+        </Card>
+        {paymentTotals.map((item) => (
+          <Card key={item.method} className="p-4">
+            <p className="text-[0.62rem] font-semibold tracking-[0.14em] text-muted uppercase">
+              {item.method}
+            </p>
+            <p className="mt-2 font-display text-2xl text-forest">{formatPrice(item.total)}</p>
+          </Card>
+        ))}
+      </div>
+
+      <Card className="mt-4 overflow-hidden">
+        <div className="flex items-center justify-between border-b border-line px-5 py-3.5">
+          <h2 className="text-[0.72rem] font-semibold tracking-[0.16em] text-muted uppercase">
+            Recent shop sales
+          </h2>
+          <span className="text-[0.72rem] text-muted">{orders.length} total</span>
+        </div>
+        {orders.length === 0 ? (
+          <p className="px-5 py-8 text-center text-[0.82rem] text-muted">
+            No shop sales yet. The first sale you record will appear here and on the owner&apos;s
+            dashboard.
+          </p>
+        ) : (
+          <ul className="divide-y divide-line">
+            {orders.slice(0, 8).map((order) => (
+              <li key={order.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-5 py-3">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[0.82rem] font-medium text-ink">
+                    {order.reference}{" "}
+                    <span className="font-normal text-muted">· {order.customerName}</span>
+                  </p>
+                  <p className="truncate text-[0.68rem] text-muted">
+                    {formatDateTime(order.createdAt)} ·{" "}
+                    {order.items.map((item) => `${item.quantity} × ${item.name}`).join(", ")}
+                  </p>
+                </div>
+                <span className="rounded-full border border-line bg-white px-2.5 py-0.5 text-[0.64rem] font-medium text-muted">
+                  {order.paymentMethod}
+                </span>
+                <span className="w-20 text-right text-[0.82rem] font-medium text-forest">
+                  {formatPrice(order.subtotal)}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Card>
+    </div>
+  );
+}

@@ -3,15 +3,21 @@ import "server-only";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 
-type RevisionRow = {
+type BaseRow = {
   order_count: bigint | number;
   order_max: Date | string | null;
   product_count: bigint | number;
   product_max: Date | string | null;
   category_count: bigint | number;
+};
+
+type OwnerRow = BaseRow & {
   activity_count: bigint | number;
   activity_max: Date | string | null;
   activity_read_count: bigint | number;
+  staff_count: bigint | number;
+  staff_max: Date | string | null;
+  staff_seen_max: Date | string | null;
 };
 
 function stamp(value: Date | string | null) {
@@ -20,13 +26,36 @@ function stamp(value: Date | string | null) {
   return Number.isNaN(time) ? "0" : String(time);
 }
 
+function baseRevision(row: BaseRow) {
+  return [
+    `o${Number(row.order_count)}.${stamp(row.order_max)}`,
+    `p${Number(row.product_count)}.${stamp(row.product_max)}`,
+    `c${Number(row.category_count)}`,
+  ].join("|");
+}
+
 /**
- * Cheap fingerprint of everything the desktop app mirrors from the website
- * (products, categories, orders) plus the activity feed. One round-trip to the
- * database so the desktop app can poll it every few seconds.
+ * Fingerprint of everything the desktop app mirrors (orders, products,
+ * categories). Used by the desktop watcher so it only pulls when data changed.
  */
 export async function getSyncRevision(): Promise<string> {
-  const rows = await prisma.$queryRaw<RevisionRow[]>(Prisma.sql`
+  const rows = await prisma.$queryRaw<BaseRow[]>(Prisma.sql`
+    SELECT
+      (SELECT COUNT(*) FROM "Order") AS order_count,
+      (SELECT MAX("updatedAt") FROM "Order") AS order_max,
+      (SELECT COUNT(*) FROM "Product") AS product_count,
+      (SELECT MAX("updatedAt") FROM "Product") AS product_max,
+      (SELECT COUNT(*) FROM "Category") AS category_count
+  `);
+  return rows[0] ? baseRevision(rows[0]) : "empty";
+}
+
+/**
+ * Fingerprint for owner dashboards: adds activity read/unread + deletion state
+ * and staff presence so live pages (bell, Activity, Team) refresh themselves.
+ */
+export async function getOwnerRevision(): Promise<string> {
+  const rows = await prisma.$queryRaw<OwnerRow[]>(Prisma.sql`
     SELECT
       (SELECT COUNT(*) FROM "Order") AS order_count,
       (SELECT MAX("updatedAt") FROM "Order") AS order_max,
@@ -35,15 +64,17 @@ export async function getSyncRevision(): Promise<string> {
       (SELECT COUNT(*) FROM "Category") AS category_count,
       (SELECT COUNT(*) FROM "ActivityLog") AS activity_count,
       (SELECT MAX("createdAt") FROM "ActivityLog") AS activity_max,
-      (SELECT COUNT(*) FROM "ActivityLog" WHERE "read" = true) AS activity_read_count
+      (SELECT COUNT(*) FROM "ActivityLog" WHERE "read" = true) AS activity_read_count,
+      (SELECT COUNT(*) FROM "StaffUser") AS staff_count,
+      (SELECT MAX("updatedAt") FROM "StaffUser") AS staff_max,
+      (SELECT MAX("lastSeenAt") FROM "StaffUser") AS staff_seen_max
   `);
   const row = rows[0];
   if (!row) return "empty";
   return [
-    `o${Number(row.order_count)}.${stamp(row.order_max)}`,
-    `p${Number(row.product_count)}.${stamp(row.product_max)}`,
-    `c${Number(row.category_count)}`,
+    baseRevision(row),
     `a${Number(row.activity_count)}.${stamp(row.activity_max)}`,
     `r${Number(row.activity_read_count)}`,
+    `s${Number(row.staff_count)}.${stamp(row.staff_max)}.${stamp(row.staff_seen_max)}`,
   ].join("|");
 }

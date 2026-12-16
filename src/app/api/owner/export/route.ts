@@ -139,9 +139,11 @@ export async function GET(request: Request) {
 
   if (type === "orders") {
     const status = url.searchParams.get("status") ?? "all";
+    const channel = url.searchParams.get("channel") ?? "all";
     const q = (url.searchParams.get("q") ?? "").trim();
     const where: Prisma.OrderWhereInput = {
       ...(status !== "all" ? { status } : {}),
+      ...(channel !== "all" ? { channel } : {}),
       ...(createdAt ? { createdAt } : {}),
       ...(q
         ? {
@@ -163,6 +165,7 @@ export async function GET(request: Request) {
     const rows: Row[] = [
       [
         "Reference",
+        "Channel",
         "Date",
         "Status",
         "Payment method",
@@ -201,6 +204,7 @@ export async function GET(request: Request) {
         .join("; ");
       rows.push([
         order.reference,
+        order.channel === "shop" ? "Shop" : "Website",
         localDateTime(new Date(order.createdAt)),
         order.status,
         order.paymentMethod,

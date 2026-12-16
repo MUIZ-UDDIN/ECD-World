@@ -1,25 +1,45 @@
 import Link from "next/link";
 import { Search } from "lucide-react";
+import { OrdersChannelFilter } from "@/components/owner/orders-channel-filter";
 import { OrdersFilter } from "@/components/owner/orders-filter";
-import { ExportLink, PaymentPill, StatusPill } from "@/components/owner/ui";
+import { ChannelPill, ExportLink, PaymentPill, StatusPill } from "@/components/owner/ui";
 import { formatDate, formatPrice, STATUS_LABELS } from "@/lib/owner-format";
 import { getOwnerOrders } from "@/lib/owner-stats";
 
 export const dynamic = "force-dynamic";
 
 const STATUSES = ["all", "new", "confirmed", "packed", "shipped", "delivered", "cancelled"];
+const CHANNELS = ["all", "website", "shop"];
+const CHANNEL_LABELS: Record<string, string> = {
+  all: "All channels",
+  website: "Website orders",
+  shop: "Shop sales",
+};
 
 export default async function OwnerOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; q?: string }>;
+  searchParams: Promise<{ status?: string; q?: string; channel?: string }>;
 }) {
-  const { status = "all", q = "" } = await searchParams;
+  const { status = "all", q = "", channel = "all" } = await searchParams;
   const active = STATUSES.includes(status) ? status : "all";
-  const orders = await getOwnerOrders({ status: active, q });
+  const activeChannel = CHANNELS.includes(channel) ? channel : "all";
+  const orders = await getOwnerOrders({ status: active, q, channel: activeChannel });
   const exportParams = new URLSearchParams({ type: "orders" });
   if (active !== "all") exportParams.set("status", active);
+  if (activeChannel !== "all") exportParams.set("channel", activeChannel);
   if (q) exportParams.set("q", q);
+
+  const ordersHref = (next: { status?: string; channel?: string }) => {
+    const nextStatus = next.status ?? active;
+    const nextChannel = next.channel ?? activeChannel;
+    const params = new URLSearchParams();
+    if (nextStatus !== "all") params.set("status", nextStatus);
+    if (nextChannel !== "all") params.set("channel", nextChannel);
+    if (q) params.set("q", q);
+    const query = params.toString();
+    return `/owner/orders${query ? `?${query}` : ""}`;
+  };
 
   return (
     <div>
@@ -31,6 +51,7 @@ export default async function OwnerOrdersPage({
           </h1>
           <p className="mt-1.5 text-[0.84rem] text-muted">
             {orders.length} {orders.length === 1 ? "order" : "orders"}
+            {activeChannel !== "all" ? ` · ${CHANNEL_LABELS[activeChannel]}` : ""}
             {active !== "all" ? ` · ${STATUS_LABELS[active]}` : ""}
             {q ? ` · matching “${q}”` : ""}
           </p>
@@ -38,19 +59,16 @@ export default async function OwnerOrdersPage({
         <ExportLink href={`/api/owner/export?${exportParams.toString()}`} />
       </div>
 
-      <div className="mt-5 sm:hidden">
-        <OrdersFilter active={active} q={q} />
+      <div className="mt-5 grid gap-2 sm:hidden">
+        <OrdersFilter active={active} q={q} channel={activeChannel} />
+        <OrdersChannelFilter active={activeChannel} q={q} status={active} />
       </div>
 
       <div className="mt-5 hidden flex-wrap gap-1.5 sm:flex">
         {STATUSES.map((item) => (
           <Link
             key={item}
-            href={
-              item === "all"
-                ? `/owner/orders${q ? `?q=${encodeURIComponent(q)}` : ""}`
-                : `/owner/orders?status=${item}${q ? `&q=${encodeURIComponent(q)}` : ""}`
-            }
+            href={ordersHref({ status: item })}
             className={`shrink-0 rounded-full border px-3.5 py-1.5 text-[0.76rem] font-medium transition-colors ${
               active === item
                 ? "border-forest bg-forest text-cream"
@@ -62,8 +80,28 @@ export default async function OwnerOrdersPage({
         ))}
       </div>
 
+      <div className="mt-2.5 hidden flex-wrap items-center gap-1.5 sm:flex">
+        <span className="mr-1 text-[0.6rem] font-semibold tracking-[0.14em] text-muted uppercase">
+          Channel
+        </span>
+        {CHANNELS.map((item) => (
+          <Link
+            key={item}
+            href={ordersHref({ channel: item })}
+            className={`shrink-0 rounded-full border px-3.5 py-1.5 text-[0.76rem] font-medium transition-colors ${
+              activeChannel === item
+                ? "border-forest bg-forest text-cream"
+                : "border-line bg-white/70 text-forest hover:border-forest/30"
+            }`}
+          >
+            {item === "all" ? "All" : item === "website" ? "Website" : "Shop"}
+          </Link>
+        ))}
+      </div>
+
       <form action="/owner/orders" className="mt-3 flex gap-2">
         {active !== "all" && <input type="hidden" name="status" value={active} />}
+        {activeChannel !== "all" && <input type="hidden" name="channel" value={activeChannel} />}
         <label className="relative flex-1">
           <span className="sr-only">Search orders</span>
           <Search
@@ -89,9 +127,9 @@ export default async function OwnerOrdersPage({
         <div className="mt-5 rounded-2xl border border-dashed border-line bg-white/50 px-6 py-14 text-center">
           <p className="font-display text-xl text-forest">No orders here</p>
           <p className="mx-auto mt-2 max-w-sm text-[0.82rem] text-muted">
-            {q || active !== "all"
+            {q || active !== "all" || activeChannel !== "all"
               ? "Try clearing the filter or search."
-              : "New checkouts from the website appear here immediately."}
+              : "New checkouts from the website and shop sales from the desktop app appear here immediately."}
           </p>
         </div>
       ) : (
@@ -117,6 +155,7 @@ export default async function OwnerOrdersPage({
                 </div>
                 <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
                   <StatusPill status={order.status} />
+                  <ChannelPill channel={order.channel} />
                   <PaymentPill method={order.paymentMethod} />
                   <span className="text-[0.68rem] text-muted">
                     {order.items.length} {order.items.length === 1 ? "item" : "items"}

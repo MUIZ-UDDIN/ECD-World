@@ -28,6 +28,46 @@ export type Category = {
   position: number;
 };
 
+export type OrderStatus =
+  | "new"
+  | "confirmed"
+  | "packed"
+  | "shipped"
+  | "delivered"
+  | "cancelled";
+
+export type OrderItem = {
+  id?: string;
+  productSlug: string;
+  name: string;
+  quantity: number;
+  unitPrice: number | null;
+};
+
+export type Order = {
+  id: string;
+  reference: string;
+  channel: string;
+  status: OrderStatus;
+  customerName: string;
+  phone: string;
+  city: string;
+  address: string;
+  notes: string | null;
+  paymentMethod: string;
+  subtotal: number;
+  quoteCount: number;
+  createdAt: string;
+  updatedAt: string;
+  items: OrderItem[];
+};
+
+export type Staff = {
+  id: string;
+  name: string;
+  username: string;
+};
+
 export type Settings = {
   serverUrl: string;
   syncKey: string;
@@ -37,12 +77,48 @@ export type Settings = {
   workerName: string;
 };
 
+export type SyncSaleResult = {
+  clientId: string;
+  ok: boolean;
+  orderId?: string;
+  reference?: string;
+  error?: string;
+};
+
 export type SyncResult = {
   ok: boolean;
   error?: string;
   pushed: number;
   serverTime?: string;
   at: string;
+  saleResults?: SyncSaleResult[];
+};
+
+export type SaleInput = {
+  items: { slug: string; quantity: number; unitPrice: number }[];
+  paymentMethod: string;
+  customerName?: string;
+  phone?: string;
+  notes?: string;
+};
+
+export type PendingSale = {
+  clientId: string;
+  createdAt: string;
+  paymentMethod: string;
+  customerName: string;
+  phone: string;
+  notes: string;
+  subtotal: number;
+  items: { slug: string; name: string; quantity: number; unitPrice: number }[];
+};
+
+export type SaleRecordResult = {
+  ok: boolean;
+  error?: string;
+  queued?: boolean;
+  order?: Order;
+  sale?: PendingSale;
 };
 
 export type ProductsPage = {
@@ -53,22 +129,23 @@ export type ProductsPage = {
 };
 
 export type AuthStatus = {
-  hasPin: boolean;
   signedIn: boolean;
+  staff: Staff | null;
 };
 
 export type AuthResult = {
   ok: boolean;
   error?: string;
+  staff?: Staff;
 };
 
 export type EcdApi = {
   info: () => Promise<{ version: string; dbPath: string; dataDir: string }>;
   auth: {
     status: () => Promise<AuthStatus>;
-    login: (args: { name: string; pin: string }) => Promise<AuthResult>;
+    login: (args: { username: string; password: string }) => Promise<AuthResult>;
     logout: () => Promise<void>;
-    changePin: (args: { currentPin: string; newPin: string }) => Promise<AuthResult>;
+    onSignedOut: (callback: (payload: { reason?: string }) => void) => () => void;
   };
   settings: {
     get: () => Promise<Settings>;
@@ -83,6 +160,13 @@ export type EcdApi = {
     save: (product: ProductInput) => Promise<LocalProduct>;
     remove: (slug: string) => Promise<void>;
     setStock: (args: { slug: string; inStock: boolean }) => Promise<void>;
+  };
+  orders: {
+    list: (args?: { status?: string; channel?: string; q?: string }) => Promise<Order[]>;
+    updateStatus: (args: { id: string; status: OrderStatus }) => Promise<void>;
+  };
+  sales: {
+    create: (input: SaleInput) => Promise<SaleRecordResult>;
   };
   categories: () => Promise<Category[]>;
   uploadImage: (args: { name: string; type: string; base64: string }) => Promise<{ url: string }>;

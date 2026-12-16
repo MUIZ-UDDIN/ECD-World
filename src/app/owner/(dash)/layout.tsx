@@ -11,7 +11,7 @@ import {
   getOwnerRecentActivity,
   getUnseenActivityCount,
 } from "@/lib/owner-stats";
-import { getSyncRevision } from "@/lib/sync-revision";
+import { getOwnerRevision } from "@/lib/sync-revision";
 
 export const metadata: Metadata = {
   title: "Owner dashboard",
@@ -24,7 +24,7 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
   const [unseen, recentActivity, revision] = await Promise.all([
     getUnseenActivityCount(),
     getOwnerRecentActivity(5),
-    getSyncRevision(),
+    getOwnerRevision(),
   ]);
 
   return (

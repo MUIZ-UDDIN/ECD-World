@@ -333,11 +333,20 @@ export async function getOwnerDashboard(selection: RangeSelection) {
   };
 }
 
-export async function getOwnerOrders({ status = "all", q = "" }: { status?: string; q?: string }) {
+export async function getOwnerOrders({
+  status = "all",
+  q = "",
+  channel = "all",
+}: {
+  status?: string;
+  q?: string;
+  channel?: string;
+}) {
   const term = q.trim();
   const orders = await prisma.order.findMany({
     where: {
       ...(status !== "all" ? { status } : {}),
+      ...(channel !== "all" ? { channel } : {}),
       ...(term
         ? {
             OR: [
@@ -465,6 +474,39 @@ export function activityFilterWhere(filter: ActivityFilter): Prisma.ActivityLogW
     default:
       return {};
   }
+}
+
+export type StaffRow = {
+  id: string;
+  name: string;
+  username: string;
+  active: boolean;
+  online: boolean;
+  lastLoginAt: string;
+  lastSeenAt: string;
+  createdAt: string;
+};
+
+const STAFF_ONLINE_WINDOW_MS = 75_000;
+
+export async function getOwnerStaff(): Promise<StaffRow[]> {
+  const staff = await prisma.staffUser.findMany({ orderBy: { createdAt: "asc" } });
+  const now = Date.now();
+  return staff
+    .map((member) => ({
+      id: member.id,
+      name: member.name,
+      username: member.username,
+      active: member.active,
+      online:
+        member.active &&
+        member.lastSeenAt !== null &&
+        now - member.lastSeenAt.getTime() < STAFF_ONLINE_WINDOW_MS,
+      lastLoginAt: member.lastLoginAt ? member.lastLoginAt.toISOString() : "",
+      lastSeenAt: member.lastSeenAt ? member.lastSeenAt.toISOString() : "",
+      createdAt: member.createdAt.toISOString(),
+    }))
+    .sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
 export async function getOwnerActivity({

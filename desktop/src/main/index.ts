@@ -1,21 +1,35 @@
 import { app, BrowserWindow, ipcMain, shell } from "electron";
 import path from "node:path";
-import { setPin, setupComplete, validPin, verifyPin } from "./auth";
 import {
+  ORDER_STATUSES,
   deleteProduct,
   getCategories,
   getDbPath,
+  getOrder,
+  getOrderByClientRef,
   getProduct,
   getSettings,
   hasPendingChanges,
   initDb,
+  listOrders,
   listProducts,
+  prepareLocalSale,
   saveProduct,
+  setOrderStatus,
   setProductStock,
   setSetting,
 } from "./db";
 import { checkForChanges, runSync, uploadImage } from "./sync";
-import type { ProductInput, SyncResult } from "../shared/types";
+import { staffHeartbeat, staffLogin, staffLogout } from "./staff";
+import type {
+  OrderStatus,
+  ProductInput,
+  SaleInput,
+  SaleRecordResult,
+  Staff,
+  SyncResult,
+  SyncSaleResult,
+} from "../shared/types";
 
 let mainWindow: BrowserWindow | null = null;
 let watchTimer: NodeJS.Timeout | null = null;
@@ -24,10 +38,10 @@ let syncing = false;
 let queuedSyncs = 0;
 let syncChain: Promise<void> = Promise.resolve();
 
-// In-memory session: cleared on every launch and on sign-out.
-let signedIn = false;
-let failedAttempts = 0;
-let lockedUntil = 0;
+// In-memory session: cleared on every launch, sign-out or when the owner disables the account.
+let currentStaff: Staff | null = null;
+let staffToken = "";
+let heartbeatTimer: NodeJS.Timeout | null = null;
 
 const isDev = !app.isPackaged;
 
@@ -38,37 +52,43 @@ function notify(channel: string, payload: unknown) {
 }
 
 function guard() {
-  if (!signedIn) {
+  if (!currentStaff) {
     throw new Error("Not authorised for this action.");
   }
 }
 
-/** The product manager never sees cost prices; the existing value is preserved on save. */
+/** Cost prices are never exposed to the product manager; existing value is preserved on save. */
 function stripCost<T extends { costPrice: number | null }>(product: T): T {
   return { ...product, costPrice: null };
 }
 
+function workerName() {
+  return currentStaff?.name || getSettings().workerName || "Product manager";
+}
+
 /**
  * Runs syncs one after another. If a sync is in flight (launch/background),
- * a save's request is queued right behind it instead of being dropped, so the
- * latest local changes are always pushed as soon as the current run finishes.
+ * a save's request is queued right behind it instead of being dropped.
  */
 function performSync(): Promise<SyncResult> {
   queuedSyncs += 1;
   syncing = true;
   const run = async (): Promise<SyncResult> => {
     try {
-      const worker = getSettings().workerName || "Product manager";
+      const worker = workerName();
+      const saleResults: SyncSaleResult[] = [];
       let result = await runSync(worker);
-      // If the manager edited something while this sync was in flight, those
-      // edits are preserved locally — push them right away.
+      if (result.saleResults) saleResults.push(...result.saleResults);
+      // If edits/sales landed while this sync was in flight, push them right away.
       let passes = 0;
       while (result.ok && hasPendingChanges() && passes < 3) {
         passes += 1;
         result = await runSync(worker);
+        if (result.saleResults) saleResults.push(...result.saleResults);
       }
-      notify("sync:done", result);
-      return result;
+      const finalResult: SyncResult = { ...result, saleResults };
+      notify("sync:done", finalResult);
+      return finalResult;
     } finally {
       queuedSyncs = Math.max(0, queuedSyncs - 1);
       if (queuedSyncs === 0) syncing = false;
@@ -90,7 +110,6 @@ function stopWatcher() {
 }
 
 function watchDelay() {
-  // Focused app feels instant; backgrounded app still syncs within a few seconds.
   if (!mainWindow || mainWindow.isDestroyed()) return 5_000;
   return mainWindow.isFocused() ? 2_500 : 5_000;
 }
@@ -98,7 +117,7 @@ function watchDelay() {
 function scheduleAutoSync(delay?: number) {
   stopWatcher();
   const settings = getSettings();
-  if (!settings.autoSync || !settings.syncKey || !signedIn) return;
+  if (!settings.autoSync || !settings.syncKey || !currentStaff) return;
   watchTimer = setTimeout(() => void watchTick(), delay ?? watchDelay());
 }
 
@@ -111,10 +130,10 @@ async function watchTick() {
   watchInFlight = true;
   try {
     const settings = getSettings();
-    if (!settings.autoSync || !settings.syncKey || !signedIn) return;
+    if (!settings.autoSync || !settings.syncKey || !currentStaff) return;
     if (!syncing) {
       const check = await checkForChanges();
-      if (check.changed && !syncing && signedIn) {
+      if (check.changed && !syncing && currentStaff) {
         await performSync();
       }
     }
@@ -124,18 +143,73 @@ async function watchTick() {
   }
 }
 
-/** Wake the watcher early (window focus, login). */
 function pokeWatcher(delay = 250) {
   if (watchInFlight) return;
   const settings = getSettings();
-  if (!settings.autoSync || !settings.syncKey || !signedIn) return;
+  if (!settings.autoSync || !settings.syncKey || !currentStaff) return;
   scheduleAutoSync(delay);
+}
+
+/* ------------------------------------------------------------ presence --- */
+
+function stopHeartbeat() {
+  if (heartbeatTimer) {
+    clearInterval(heartbeatTimer);
+    heartbeatTimer = null;
+  }
+}
+
+async function heartbeatTick() {
+  if (!currentStaff || !staffToken) return;
+  const result = await staffHeartbeat(staffToken);
+  if (result.disabled) {
+    forceSignOut("Your account was disabled by the owner.");
+  }
+}
+
+function startHeartbeat() {
+  stopHeartbeat();
+  void heartbeatTick();
+  heartbeatTimer = setInterval(() => void heartbeatTick(), 20_000);
+}
+
+function forceSignOut(reason: string) {
+  const token = staffToken;
+  stopHeartbeat();
+  stopWatcher();
+  currentStaff = null;
+  staffToken = "";
+  if (token) void staffLogout(token);
+  notify("auth:signed-out", { reason });
+}
+
+/* ---------------------------------------------------------- shop sales --- */
+
+async function handleCreateSale(input: SaleInput): Promise<SaleRecordResult> {
+  const prepared = prepareLocalSale(input);
+  if (!prepared.ok) return { ok: false, error: prepared.error };
+  const sale = prepared.sale;
+
+  const result = await performSync();
+  if (!result.ok) {
+    // Saved locally with stock reduced — the watcher pushes it once back online.
+    return { ok: true, queued: true, sale };
+  }
+  const saleResult = result.saleResults?.find((item) => item.clientId === sale.clientId);
+  if (saleResult && !saleResult.ok) {
+    return { ok: false, error: saleResult.error ?? "Sale could not be recorded." };
+  }
+  const order =
+    getOrderByClientRef(sale.clientId) ??
+    (saleResult?.orderId ? getOrder(saleResult.orderId) : null);
+  if (order) return { ok: true, queued: false, order, sale };
+  return { ok: true, queued: true, sale };
 }
 
 function createWindow() {
   mainWindow = new BrowserWindow({
-    width: 1320,
-    height: 860,
+    width: 1360,
+    height: 880,
     minWidth: 1024,
     minHeight: 680,
     show: false,
@@ -181,63 +255,36 @@ function registerIpc() {
 
   /* ----------------------------------------------------------------- auth --- */
 
-  ipcMain.handle("auth:status", () => ({ hasPin: setupComplete(), signedIn }));
+  ipcMain.handle("auth:status", () => ({ signedIn: Boolean(currentStaff), staff: currentStaff }));
 
-  ipcMain.handle("auth:login", (_event, args: { pin?: string; name?: string }) => {
-    const pin = String(args?.pin ?? "");
-    const name = String(args?.name ?? "").trim().slice(0, 40);
-    if (!name) return { ok: false, error: "Enter your name." };
-
-    // Once a PIN has been set it is required on every login. Before that, the
-    // app opens straight to login with just a name and a PIN can be set later
-    // from "Change PIN" once signed in.
-    if (setupComplete()) {
-      if (Date.now() < lockedUntil) {
-        return {
-          ok: false,
-          error: `Too many attempts. Try again in ${Math.ceil((lockedUntil - Date.now()) / 1000)}s.`,
-        };
-      }
-      if (!verifyPin(pin)) {
-        failedAttempts += 1;
-        if (failedAttempts >= 5) {
-          failedAttempts = 0;
-          lockedUntil = Date.now() + 60_000;
-          return { ok: false, error: "Too many attempts. Locked for 1 minute." };
-        }
-        return { ok: false, error: "Incorrect PIN." };
-      }
-      failedAttempts = 0;
+  ipcMain.handle("auth:login", async (_event, args: { username?: string; password?: string }) => {
+    const username = String(args?.username ?? "").trim().toLowerCase();
+    const password = String(args?.password ?? "");
+    if (!username || !password) {
+      return { ok: false, error: "Enter your username and password." };
     }
-
-    signedIn = true;
-    setSetting("workerName", name);
+    const result = await staffLogin(username, password);
+    if (!result.ok) return { ok: false, error: result.error };
+    currentStaff = result.session.staff;
+    staffToken = result.session.token;
+    setSetting("workerName", currentStaff.name);
+    startHeartbeat();
     scheduleAutoSync(300);
-    return { ok: true };
+    return { ok: true, staff: currentStaff };
   });
 
   ipcMain.handle("auth:logout", () => {
-    signedIn = false;
+    const token = staffToken;
+    stopHeartbeat();
     stopWatcher();
-  });
-
-  ipcMain.handle("auth:change-pin", (_event, args: { currentPin?: string; newPin?: string }) => {
-    guard();
-    const currentPin = String(args?.currentPin ?? "");
-    const newPin = String(args?.newPin ?? "");
-    if (setupComplete() && !verifyPin(currentPin)) {
-      return { ok: false, error: "Current PIN is incorrect." };
-    }
-    if (!validPin(newPin)) return { ok: false, error: "New PIN must be 4 to 8 digits." };
-    setPin(newPin);
-    failedAttempts = 0;
-    return { ok: true };
+    currentStaff = null;
+    staffToken = "";
+    if (token) void staffLogout(token);
   });
 
   /* -------------------------------------------------------------- settings --- */
 
   ipcMain.handle("settings:get", () => {
-    // The renderer never needs the sync key.
     return { ...getSettings(), syncKey: "" };
   });
 
@@ -265,7 +312,6 @@ function registerIpc() {
     const existing =
       getProduct(product.slug) ??
       (product.originalSlug ? getProduct(product.originalSlug) : null);
-    // The product form does not include cost price — keep what the owner set.
     return saveProduct({ ...product, costPrice: existing ? existing.costPrice : null });
   });
 
@@ -277,6 +323,28 @@ function registerIpc() {
   ipcMain.handle("products:setStock", (_event, args: { slug: string; inStock: boolean }) => {
     guard();
     setProductStock(args.slug, args.inStock);
+  });
+
+  /* ---------------------------------------------------------------- orders --- */
+
+  ipcMain.handle("orders:list", (_event, args) => {
+    guard();
+    return listOrders(args ?? {});
+  });
+
+  ipcMain.handle("orders:updateStatus", (_event, args: { id?: string; status?: OrderStatus }) => {
+    guard();
+    const id = String(args?.id ?? "");
+    const status = String(args?.status ?? "") as OrderStatus;
+    if (!id || !ORDER_STATUSES.includes(status)) return;
+    setOrderStatus(id, status);
+  });
+
+  /* ------------------------------------------------------------ shop sales --- */
+
+  ipcMain.handle("sales:create", (_event, input: SaleInput) => {
+    guard();
+    return handleCreateSale(input ?? { items: [], paymentMethod: "Cash" });
   });
 
   ipcMain.handle("categories:list", () => {

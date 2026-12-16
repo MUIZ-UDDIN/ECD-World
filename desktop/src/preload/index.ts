@@ -8,7 +8,11 @@ const api: EcdApi = {
     status: () => ipcRenderer.invoke("auth:status"),
     login: (args) => ipcRenderer.invoke("auth:login", args),
     logout: () => ipcRenderer.invoke("auth:logout"),
-    changePin: (args) => ipcRenderer.invoke("auth:change-pin", args),
+    onSignedOut: (callback) => {
+      const handler = (_event: IpcRendererEvent, payload: { reason?: string }) => callback(payload);
+      ipcRenderer.on("auth:signed-out", handler);
+      return () => ipcRenderer.removeListener("auth:signed-out", handler);
+    },
   },
 
   settings: {
@@ -30,6 +34,15 @@ const api: EcdApi = {
     save: (product) => ipcRenderer.invoke("products:save", product),
     remove: (slug) => ipcRenderer.invoke("products:delete", slug),
     setStock: (args) => ipcRenderer.invoke("products:setStock", args),
+  },
+
+  orders: {
+    list: (args) => ipcRenderer.invoke("orders:list", args),
+    updateStatus: (args) => ipcRenderer.invoke("orders:updateStatus", args),
+  },
+
+  sales: {
+    create: (input) => ipcRenderer.invoke("sales:create", input),
   },
 
   categories: () => ipcRenderer.invoke("categories:list"),

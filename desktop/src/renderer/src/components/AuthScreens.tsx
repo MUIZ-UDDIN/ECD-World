@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import logo from "../assets/logo.png";
+import type { Staff } from "../../../shared/types";
 import { Button, Spinner } from "./ui";
 
 function BrandPanel() {
@@ -22,7 +23,8 @@ function BrandPanel() {
           ready for the website.
         </p>
         <p className="mt-4 max-w-xs text-[0.86rem] leading-relaxed text-cream/60">
-          Add and update products, stock and photos. Every change syncs to the shop in real time.
+          Record shop sales, prepare website orders and keep products in stock. Every change syncs
+          in real time.
         </p>
       </div>
       <p className="text-[0.7rem] text-cream/40">Jutial, Gilgit-Baltistan</p>
@@ -30,84 +32,38 @@ function BrandPanel() {
   );
 }
 
-function PinField({
-  id,
-  label,
-  value,
-  onChange,
-  placeholder,
-  autoFocus,
-}: {
-  id: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  placeholder?: string;
-  autoFocus?: boolean;
-}) {
-  const [visible, setVisible] = useState(false);
-  return (
-    <label htmlFor={id} className="block">
-      <span className="mb-1.5 block text-[0.72rem] font-medium text-forest">{label}</span>
-      <div className="relative">
-        <input
-          id={id}
-          type={visible ? "text" : "password"}
-          inputMode="numeric"
-          autoComplete="off"
-          maxLength={8}
-          autoFocus={autoFocus}
-          value={value}
-          onChange={(event) => onChange(event.target.value.replace(/\D/g, ""))}
-          placeholder={placeholder ?? "4–8 digits"}
-          className="w-full rounded-2xl border border-line bg-white/80 py-3 pr-12 pl-4 text-[1rem] tracking-[0.35em] text-ink outline-none transition-colors placeholder:tracking-normal placeholder:text-muted/50 focus:border-forest focus:ring-2 focus:ring-forest/10"
-        />
-        <button
-          type="button"
-          onClick={() => setVisible((current) => !current)}
-          aria-label={visible ? "Hide PIN" : "Show PIN"}
-          className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-2 text-muted transition-colors hover:bg-shell hover:text-forest"
-        >
-          {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
-        </button>
-      </div>
-    </label>
-  );
-}
-
 export function LoginScreen({
   onLoggedIn,
-  defaultWorkerName = "",
-  hasPin,
+  notice,
 }: {
-  onLoggedIn: () => void;
-  defaultWorkerName?: string;
-  hasPin: boolean;
+  onLoggedIn: (staff: Staff) => void;
+  notice?: string | null;
 }) {
-  const [pin, setPin] = useState("");
-  const [name, setName] = useState(defaultWorkerName);
+  const [username, setUsername] = useState("");
+  const [password, setPassword] = useState("");
+  const [visible, setVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
   const submit = async () => {
-    if (!name.trim()) {
-      setError("Enter your name so the owner can see who made changes.");
+    if (!username.trim()) {
+      setError("Enter your username.");
       return;
     }
-    if (hasPin && !pin) {
-      setError("Enter your PIN.");
+    if (!password) {
+      setError("Enter your password.");
       return;
     }
     setBusy(true);
     setError(null);
     try {
-      const result = await window.ecd.auth.login({ name: name.trim(), pin: hasPin ? pin : "" });
+      const result = await window.ecd.auth.login({ username: username.trim(), password });
       if (!result.ok) {
-        setError(result.error ?? "Incorrect PIN.");
-        setPin("");
+        setError(result.error ?? "Invalid username or password.");
+        setPassword("");
         return;
       }
-      onLoggedIn();
+      onLoggedIn(result.staff ?? { id: "", name: username.trim(), username: username.trim() });
     } finally {
       setBusy(false);
     }
@@ -127,38 +83,69 @@ export function LoginScreen({
             Product manager
           </p>
           <h1 className="mt-2 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
-            Sign in to manage products
+            Sign in to the shop app
           </h1>
+          <p className="mt-2 text-[0.84rem] leading-relaxed text-muted">
+            Use the username and password your owner created for you on the online dashboard.
+          </p>
 
-          <div className="mt-6">
-            <label htmlFor="login-name" className="mb-1.5 block text-[0.72rem] font-medium text-forest">
-              Your name
-            </label>
-            <input
-              id="login-name"
-              value={name}
-              onChange={(event) => setName(event.target.value)}
-              maxLength={40}
-              autoComplete="off"
-              placeholder="e.g. Rashid"
-              autoFocus
-              className="w-full rounded-2xl border border-line bg-white/80 px-4 py-3 text-sm text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-forest focus:ring-2 focus:ring-forest/10"
-            />
-            <p className="mt-1 text-[0.68rem] text-muted">
-              Shown to the owner in the activity feed — who added or changed what.
-            </p>
-          </div>
-
-          {hasPin ? (
-            <div className="mt-5">
-              <PinField id="login-pin" label="PIN" value={pin} onChange={setPin} />
-            </div>
-          ) : (
-            <p className="mt-5 rounded-2xl border border-line bg-white/60 px-4 py-3 text-[0.76rem] leading-relaxed text-muted">
-              No PIN set yet — just enter your name to sign in. You can set a PIN afterwards from{" "}
-              <span className="font-medium text-forest">Change PIN</span> in the sidebar.
+          {notice && !error && (
+            <p className="mt-5 rounded-2xl border border-clay/25 bg-blush/40 px-4 py-3 text-[0.8rem] leading-relaxed text-clay">
+              {notice}
             </p>
           )}
+
+          <div className="mt-6">
+            <label
+              htmlFor="login-username"
+              className="mb-1.5 block text-[0.72rem] font-medium text-forest"
+            >
+              Username
+            </label>
+            <input
+              id="login-username"
+              value={username}
+              onChange={(event) => setUsername(event.target.value)}
+              maxLength={24}
+              autoComplete="username"
+              autoCapitalize="none"
+              autoFocus
+              placeholder="e.g. rashid"
+              className="w-full rounded-2xl border border-line bg-white/80 px-4 py-3 text-sm text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-forest focus:ring-2 focus:ring-forest/10"
+            />
+          </div>
+
+          <div className="mt-4">
+            <label
+              htmlFor="login-password"
+              className="mb-1.5 block text-[0.72rem] font-medium text-forest"
+            >
+              Password
+            </label>
+            <div className="relative">
+              <input
+                id="login-password"
+                type={visible ? "text" : "password"}
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+                maxLength={72}
+                autoComplete="current-password"
+                placeholder="Your password"
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void submit();
+                }}
+                className="w-full rounded-2xl border border-line bg-white/80 py-3 pr-12 pl-4 text-sm text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-forest focus:ring-2 focus:ring-forest/10"
+              />
+              <button
+                type="button"
+                onClick={() => setVisible((current) => !current)}
+                aria-label={visible ? "Hide password" : "Show password"}
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-full p-2 text-muted transition-colors hover:bg-shell hover:text-forest"
+              >
+                {visible ? <EyeOff className="size-4" /> : <Eye className="size-4" />}
+              </button>
+            </div>
+          </div>
 
           {error && (
             <p role="alert" className="mt-4 rounded-xl bg-blush/50 px-4 py-2.5 text-[0.8rem] text-clay">
@@ -171,7 +158,7 @@ export function LoginScreen({
             Sign in
           </Button>
           <p className="mt-3 text-center text-[0.7rem] text-muted">
-            You&apos;ll be asked to sign in again next time the app opens. Minimizing keeps you
+            You&apos;ll be asked to sign in again each time the app opens. Minimizing keeps you
             signed in.
           </p>
         </div>

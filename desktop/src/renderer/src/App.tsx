@@ -2,27 +2,38 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
   CircleAlert,
-  KeyRound,
+  ClipboardList,
   LogOut,
   Package,
   RefreshCw,
+  ShoppingCart,
 } from "lucide-react";
 import logo from "./assets/logo.png";
-import type { AuthStatus, Settings, SyncResult } from "../../shared/types";
+import type { AuthStatus, Settings, Staff, SyncResult } from "../../shared/types";
+import Sales from "./pages/Sales";
+import Orders from "./pages/Orders";
 import Products from "./pages/Products";
 import { LoginScreen } from "./components/AuthScreens";
-import ChangePinModal from "./components/ChangePinModal";
 import { Spinner } from "./components/ui";
 import { cn, timeAgo } from "./lib/format";
+
+type Page = "sales" | "orders" | "products";
+
+const NAV: { id: Page; label: string; icon: typeof ShoppingCart }[] = [
+  { id: "sales", label: "Record sale", icon: ShoppingCart },
+  { id: "orders", label: "Orders", icon: ClipboardList },
+  { id: "products", label: "Products", icon: Package },
+];
 
 const DEFAULT_URL = "https://ecd-world.vercel.app";
 
 export default function App() {
   const [auth, setAuth] = useState<AuthStatus | null>(null);
+  const [page, setPage] = useState<Page>("sales");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [syncing, setSyncing] = useState(false);
-  const [pinOpen, setPinOpen] = useState(false);
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [toast, setToast] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
   const toastTimer = useRef<number | null>(null);
 
@@ -46,21 +57,35 @@ export default function App() {
   }, [reloadAuth, reloadSettings]);
 
   useEffect(() => {
-    const off = window.ecd.sync.onDone((result: SyncResult) => {
+    const offSync = window.ecd.sync.onDone((result: SyncResult) => {
       setSyncing(false);
       void reloadSettings();
       setRefreshKey((key) => key + 1);
       if (result.ok) {
-        showToast(
-          result.pushed > 0
-            ? `Synced · ${result.pushed} change${result.pushed === 1 ? "" : "s"} pushed`
-            : "Synced with website.",
-        );
+        const failedSale = result.saleResults?.find((item) => !item.ok);
+        if (failedSale?.error) {
+          showToast(`Sale not recorded: ${failedSale.error}`, "err");
+        } else {
+          showToast(
+            result.pushed > 0
+              ? `Synced · ${result.pushed} change${result.pushed === 1 ? "" : "s"} pushed`
+              : "Synced with website.",
+          );
+        }
       } else if (result.error) {
         showToast(result.error, "err");
       }
     });
-    return off;
+    const offAuth = window.ecd.auth.onSignedOut((payload) => {
+      setAuth({ signedIn: false, staff: null });
+      setSyncing(false);
+      setPage("sales");
+      setAuthNotice(payload.reason ?? "You were signed out. Please sign in again.");
+    });
+    return () => {
+      offSync();
+      offAuth();
+    };
   }, [reloadSettings, showToast]);
 
   const syncNow = useCallback(async () => {
@@ -80,13 +105,13 @@ export default function App() {
     );
   }
 
-  if (!auth.signedIn) {
+  if (!auth.signedIn || !auth.staff) {
     return (
       <LoginScreen
-        hasPin={auth.hasPin}
-        defaultWorkerName={settings?.workerName ?? ""}
-        onLoggedIn={() => {
-          setAuth({ hasPin: auth.hasPin, signedIn: true });
+        notice={authNotice}
+        onLoggedIn={(staff: Staff) => {
+          setAuthNotice(null);
+          setAuth({ signedIn: true, staff });
           void reloadSettings();
           setRefreshKey((key) => key + 1);
         }}
@@ -94,18 +119,20 @@ export default function App() {
     );
   }
 
+  const staff = auth.staff;
   const serverUrl = settings?.serverUrl ?? DEFAULT_URL;
-  const workerName = settings?.workerName ?? "";
 
   const signOut = async () => {
     await window.ecd.auth.logout();
-    setAuth({ hasPin: auth.hasPin, signedIn: false });
+    setAuth({ signedIn: false, staff: null });
+    setAuthNotice(null);
+    setPage("sales");
     void reloadSettings();
   };
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-[230px] shrink-0 flex-col bg-forest text-cream">
+      <aside className="flex w-[236px] shrink-0 flex-col bg-forest text-cream">
         <div className="flex items-center gap-2.5 px-5 py-5">
           <img src={logo} alt="" className="size-9 rounded-full object-cover" />
           <div>
@@ -117,15 +144,30 @@ export default function App() {
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-2">
-          <div className="flex w-full items-center gap-2.5 rounded-xl bg-cream/12 px-3 py-2.5 text-[0.84rem] font-medium text-cream">
-            <Package className="size-4" aria-hidden />
-            Products
-          </div>
-          {workerName && (
-            <p className="px-3 pt-3 text-[0.68rem] leading-relaxed text-cream/45">
-              Signed in as <span className="font-medium text-cream/75">{workerName}</span>
+          {NAV.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => setPage(item.id)}
+              className={cn(
+                "flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-[0.84rem] font-medium transition-colors",
+                page === item.id
+                  ? "bg-cream/12 text-cream"
+                  : "text-cream/60 hover:bg-cream/8 hover:text-cream",
+              )}
+            >
+              <item.icon className="size-4" aria-hidden />
+              {item.label}
+            </button>
+          ))}
+          <div className="px-3 pt-4">
+            <p className="text-[0.68rem] leading-relaxed text-cream/45">
+              Signed in as{" "}
+              <span className="font-medium text-cream/80">{staff.name}</span>
+              <br />
+              <span className="text-cream/35">@{staff.username}</span>
             </p>
-          )}
+          </div>
         </nav>
 
         <div className="border-t border-cream/10 p-3">
@@ -159,16 +201,8 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setPinOpen(true)}
-            className="mt-1 flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-[0.76rem] text-cream/55 transition-colors hover:bg-cream/8 hover:text-cream"
-          >
-            <KeyRound className="size-3.5" />
-            Change PIN
-          </button>
-          <button
-            type="button"
             onClick={() => void signOut()}
-            className="flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-[0.76rem] text-cream/55 transition-colors hover:bg-cream/8 hover:text-cream"
+            className="mt-1 flex w-full items-center justify-center gap-2 rounded-full px-4 py-2 text-[0.76rem] text-cream/55 transition-colors hover:bg-cream/8 hover:text-cream"
           >
             <LogOut className="size-3.5" />
             Sign out
@@ -177,26 +211,30 @@ export default function App() {
       </aside>
 
       <main className="h-full min-w-0 flex-1 overflow-y-auto bg-cream">
-        <Products
-          serverUrl={serverUrl}
-          refreshKey={refreshKey}
-          onChanged={() => setRefreshKey((key) => key + 1)}
-          onToast={(message) => showToast(message)}
-          onSync={() => void syncNow()}
-        />
+        {page === "sales" && (
+          <Sales
+            refreshKey={refreshKey}
+            onToast={(message) => showToast(message)}
+            onSync={() => void syncNow()}
+          />
+        )}
+        {page === "orders" && (
+          <Orders
+            refreshKey={refreshKey}
+            onToast={(message) => showToast(message)}
+            onSync={() => void syncNow()}
+          />
+        )}
+        {page === "products" && (
+          <Products
+            serverUrl={serverUrl}
+            refreshKey={refreshKey}
+            onChanged={() => setRefreshKey((key) => key + 1)}
+            onToast={(message) => showToast(message)}
+            onSync={() => void syncNow()}
+          />
+        )}
       </main>
-
-      {pinOpen && (
-        <ChangePinModal
-          hasPin={auth.hasPin}
-          onClose={() => setPinOpen(false)}
-          onDone={(message) => {
-            setPinOpen(false);
-            if (!auth.hasPin) setAuth({ ...auth, hasPin: true });
-            showToast(message);
-          }}
-        />
-      )}
 
       {toast && (
         <div

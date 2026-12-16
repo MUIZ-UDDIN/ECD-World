@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, MessageCircle } from "lucide-react";
-import { PaymentPill, StatusPill } from "@/components/owner/ui";
+import { ChannelPill, PaymentPill, StatusPill } from "@/components/owner/ui";
 import { ownerUpdateOrderAction } from "@/lib/owner-actions";
 import { formatDateTime, formatPrice, PAYMENT_METHODS, STATUS_LABELS } from "@/lib/owner-format";
 import { getOwnerOrder } from "@/lib/owner-stats";
@@ -51,6 +51,7 @@ export default async function OwnerOrderPage({ params }: { params: Promise<{ id:
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
           <StatusPill status={order.status} />
+          <ChannelPill channel={order.channel} />
           <PaymentPill method={order.paymentMethod} />
         </div>
       </div>
@@ -108,12 +109,18 @@ export default async function OwnerOrderPage({ params }: { params: Promise<{ id:
                 <dd className="mt-0.5 text-ink">{order.phone}</dd>
               </div>
               <div>
-                <dt className="text-[0.64rem] tracking-[0.1em] text-muted uppercase">City</dt>
-                <dd className="mt-0.5 text-ink">{order.city}</dd>
-              </div>
-              <div>
                 <dt className="text-[0.64rem] tracking-[0.1em] text-muted uppercase">Payment</dt>
                 <dd className="mt-0.5 text-ink">{order.paymentMethod}</dd>
+              </div>
+              <div>
+                <dt className="text-[0.64rem] tracking-[0.1em] text-muted uppercase">Order came from</dt>
+                <dd className="mt-0.5">
+                  <ChannelPill channel={order.channel} />
+                </dd>
+              </div>
+              <div className="col-span-2 sm:col-span-1">
+                <dt className="text-[0.64rem] tracking-[0.1em] text-muted uppercase">City</dt>
+                <dd className="mt-0.5 text-ink">{order.city}</dd>
               </div>
               <div className="col-span-2">
                 <dt className="text-[0.64rem] tracking-[0.1em] text-muted uppercase">Address</dt>

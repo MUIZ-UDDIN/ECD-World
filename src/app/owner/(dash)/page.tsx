@@ -2,7 +2,7 @@ import Link from "next/link";
 import { ArrowUpRight, Banknote, ClipboardList, History, PackageX, TrendingUp } from "lucide-react";
 import { CustomRangePicker } from "@/components/owner/custom-range-picker";
 import { ExportMenu } from "@/components/owner/export-menu";
-import { PaymentPill, StatCard, StatusPill } from "@/components/owner/ui";
+import { ChannelPill, PaymentPill, StatCard, StatusPill } from "@/components/owner/ui";
 import { formatPrice, timeAgo } from "@/lib/owner-format";
 import { getOwnerDashboard, parseRangeSelection, RANGE_OPTIONS } from "@/lib/owner-stats";
 
@@ -241,6 +241,7 @@ export default async function OwnerDashboardPage({
                     </div>
                     <div className="mt-2 flex flex-wrap items-center gap-1.5">
                       <StatusPill status={order.status} />
+                      <ChannelPill channel={order.channel} />
                       <PaymentPill method={order.paymentMethod} />
                     </div>
                   </Link>
