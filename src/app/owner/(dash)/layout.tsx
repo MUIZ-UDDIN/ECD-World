@@ -2,9 +2,11 @@ import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
 import { LogOut } from "lucide-react";
+import { OwnerBell } from "@/components/owner/owner-bell";
 import { OwnerNav } from "@/components/owner/owner-nav";
 import { ownerLogoutAction } from "@/lib/owner-actions";
 import { requireOwner } from "@/lib/owner-auth";
+import { getUnseenActivityCount } from "@/lib/owner-stats";
 
 export const metadata: Metadata = {
   title: "Owner dashboard",
@@ -14,6 +16,7 @@ export const metadata: Metadata = {
 
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
   await requireOwner();
+  const unseen = await getUnseenActivityCount();
 
   return (
     <div className="min-h-dvh bg-cream">
@@ -35,20 +38,26 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
             </span>
           </Link>
 
-          <form action={ownerLogoutAction}>
-            <button
-              type="submit"
-              className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/70 px-3 py-1.5 text-[0.72rem] font-medium text-muted transition-colors hover:border-forest/30 hover:text-forest"
-            >
-              <LogOut className="size-3.5" aria-hidden />
-              Sign out
-            </button>
-          </form>
+          <div className="flex items-center gap-2">
+            <OwnerBell initialUnseen={unseen} />
+            <form action={ownerLogoutAction}>
+              <button
+                type="submit"
+                className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/70 px-3 py-1.5 text-[0.72rem] font-medium text-muted transition-colors hover:border-forest/30 hover:text-forest"
+              >
+                <LogOut className="size-3.5" aria-hidden />
+                Sign out
+              </button>
+            </form>
+          </div>
         </div>
-        <OwnerNav />
       </header>
 
-      <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6 sm:py-8">{children}</main>
+      <main className="mx-auto max-w-5xl px-4 pt-6 pb-28 sm:px-6 sm:pt-8 sm:pb-32">
+        {children}
+      </main>
+
+      <OwnerNav />
     </div>
   );
 }

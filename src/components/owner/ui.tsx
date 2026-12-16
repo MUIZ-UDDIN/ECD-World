@@ -1,7 +1,19 @@
 import type { ReactNode } from "react";
-import { Banknote } from "lucide-react";
+import { Banknote, Download } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { STATUS_LABELS, STATUS_STYLES } from "@/lib/owner-format";
+
+export function ExportLink({ href, label = "Export CSV" }: { href: string; label?: string }) {
+  return (
+    <a
+      href={href}
+      className="inline-flex items-center gap-1.5 rounded-full border border-line bg-white/70 px-3.5 py-2 text-[0.76rem] font-medium text-forest transition-colors hover:border-forest/30"
+    >
+      <Download className="size-3.5" aria-hidden />
+      {label}
+    </a>
+  );
+}
 
 export function StatusPill({ status }: { status: string }) {
   return (

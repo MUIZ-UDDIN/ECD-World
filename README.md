@@ -90,11 +90,21 @@ manager saves). The owner's Stock page has no edit controls.
 The owner can check the shop from any phone or browser — no install needed:
 
 - **Login:** `/owner/login` with `OWNER_EMAIL` + `OWNER_PASSWORD` (session cookie, 30 days, rate limited).
-- **Overview:** revenue, profit, active orders, stock alerts, 14-day chart, **payment-method breakdown** (Cash / Card / Online transfer), recent orders, **worker activity** feed, top products, low stock.
-- **Orders:** filter by status, search, open an order, change status and payment method (logged as "Owner").
+- **Overview:** revenue, profit, active orders, stock alerts, revenue chart and payment-method breakdown
+  (Cash / Card / Online transfer) for the chosen range - **Last 7 / 30 / 90 days, This month, All time** -
+  plus recent orders, worker activity feed, top products, low stock.
+- **Orders:** filter by status (pills on desktop, dropdown on mobile), search, open an order, change status
+  and payment method (logged as "Owner").
 - **Stock:** read-only list with stock levels and cost prices.
-- **Activity:** full audit trail of every product edit/delete and order update from the desktop app, plus new website orders.
-- **Installable:** `app/manifest.ts` + icons — on a phone use "Add to Home Screen" to get an app icon and full-screen PWA.
+- **Activity:** full audit trail of every product edit/delete and order update from the desktop app, plus
+  new website orders. A **notification bell** in the header shows the number of unseen activity entries
+  and clears when Activity is opened (`owner:activitySeenAt` setting).
+- **Floating pill navigation** (fixed bottom centre, PWA-safe area aware) on mobile and desktop.
+- **CSV export:** Export menu on Overview (summary report, revenue by period, orders, payment methods, top
+  products, stock, activity) plus Export CSV buttons on Orders (respects status/search), Stock (respects
+  search) and Activity. Served by `GET /api/owner/export?type=...&range=...&status=...&q=...` (session-gated,
+  UTF-8 BOM for Excel).
+- **Installable:** `app/manifest.ts` + icons - on a phone use "Add to Home Screen" to get an app icon and full-screen PWA.
 
 **Worker attribution:** the product manager types their name when signing in on the desktop app. Every sync
 sends it along (`worker` in the payload); the server diffs the product and writes an `ActivityLog` row such as
@@ -148,8 +158,9 @@ src/
     (store)/             storefront (force-dynamic — the build never touches the DB)
     owner/               online owner dashboard (/owner/login, overview, orders, stock, activity)
     api/
-      orders/            POST — create order, validate stock, decrement stock, log activity
-      sync/              POST/GET — desktop sync + worker attribution
+      orders/            POST - create order, validate stock, decrement stock, log activity
+      owner/export/      GET - session-gated CSV exports (summary, revenue, orders, payments, products, stock, activity)
+      sync/              POST/GET - desktop sync + worker attribution
       sync/upload/       POST — product photo upload
       images/[id]/       GET — serve photo
       health/            GET — DB connectivity
@@ -192,6 +203,10 @@ desktop/
   revenue, payment breakdown, recent order and worker activity; order payment changed on web logged as
   Owner; activity feed lists `Rashid — stock 20 → 18`, website order and owner update; stock shows
   `18 left`; 0px horizontal overflow at 390px; nav fits all four tabs.
+- Owner dashboard upgrades (local e2e): floating nav fixed 14px from bottom; date-range totals
+  2,350 (30d) / 3,150 (90d) / 4,150 (all); payment split; bell unseen badge 1 → cleared on Activity →
+  1 after new order; orders status dropdown on mobile (pills hidden) and pills on desktop; CSV exports
+  summary/revenue/orders/payments/products/stock/activity all 200 with correct rows and filters; unauth 401.
 - Packaged `win-unpacked` app launches cleanly (installer rebuilt as v1.1.0).
 
 ## Open items

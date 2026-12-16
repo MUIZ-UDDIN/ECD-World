@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ExportLink } from "@/components/owner/ui";
 import { formatDateTime } from "@/lib/owner-format";
 import { getOwnerActivity } from "@/lib/owner-stats";
 
@@ -33,14 +34,21 @@ export default async function OwnerActivityPage({
 
   return (
     <div>
-      <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">Audit trail</p>
-      <h1 className="mt-1 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
-        Activity
-      </h1>
-      <p className="mt-1.5 max-w-xl text-[0.84rem] text-muted">
-        Everything the product manager changed from the desktop app, plus orders placed on the
-        website — newest first.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">
+            Audit trail
+          </p>
+          <h1 className="mt-1 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
+            Activity
+          </h1>
+          <p className="mt-1.5 max-w-xl text-[0.84rem] text-muted">
+            Everything the product manager changed from the desktop app, plus orders placed on the
+            website — newest first.
+          </p>
+        </div>
+        <ExportLink href="/api/owner/export?type=activity" />
+      </div>
 
       {data.items.length === 0 ? (
         <div className="mt-5 rounded-2xl border border-dashed border-line bg-white/50 px-6 py-14 text-center">

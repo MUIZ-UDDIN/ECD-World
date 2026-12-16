@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { Search } from "lucide-react";
-import { PaymentPill, StatusPill } from "@/components/owner/ui";
+import { OrdersFilter } from "@/components/owner/orders-filter";
+import { ExportLink, PaymentPill, StatusPill } from "@/components/owner/ui";
 import { formatDate, formatPrice, STATUS_LABELS } from "@/lib/owner-format";
 import { getOwnerOrders } from "@/lib/owner-stats";
 
@@ -16,20 +17,32 @@ export default async function OwnerOrdersPage({
   const { status = "all", q = "" } = await searchParams;
   const active = STATUSES.includes(status) ? status : "all";
   const orders = await getOwnerOrders({ status: active, q });
+  const exportParams = new URLSearchParams({ type: "orders" });
+  if (active !== "all") exportParams.set("status", active);
+  if (q) exportParams.set("q", q);
 
   return (
     <div>
-      <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">Sales</p>
-      <h1 className="mt-1 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
-        Orders
-      </h1>
-      <p className="mt-1.5 text-[0.84rem] text-muted">
-        {orders.length} {orders.length === 1 ? "order" : "orders"}
-        {active !== "all" ? ` · ${STATUS_LABELS[active]}` : ""}
-        {q ? ` · matching “${q}”` : ""}
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">Sales</p>
+          <h1 className="mt-1 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
+            Orders
+          </h1>
+          <p className="mt-1.5 text-[0.84rem] text-muted">
+            {orders.length} {orders.length === 1 ? "order" : "orders"}
+            {active !== "all" ? ` · ${STATUS_LABELS[active]}` : ""}
+            {q ? ` · matching “${q}”` : ""}
+          </p>
+        </div>
+        <ExportLink href={`/api/owner/export?${exportParams.toString()}`} />
+      </div>
 
-      <div className="no-scrollbar -mx-4 mt-5 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0">
+      <div className="mt-5 sm:hidden">
+        <OrdersFilter active={active} q={q} />
+      </div>
+
+      <div className="mt-5 hidden flex-wrap gap-1.5 sm:flex">
         {STATUSES.map((item) => (
           <Link
             key={item}
@@ -53,7 +66,10 @@ export default async function OwnerOrdersPage({
         {active !== "all" && <input type="hidden" name="status" value={active} />}
         <label className="relative flex-1">
           <span className="sr-only">Search orders</span>
-          <Search className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" aria-hidden />
+          <Search
+            className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
+            aria-hidden
+          />
           <input
             name="q"
             defaultValue={q}

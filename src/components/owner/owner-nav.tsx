@@ -16,30 +16,31 @@ export function OwnerNav() {
   const pathname = usePathname();
 
   return (
-    <nav className="mx-auto flex w-full max-w-5xl gap-0.5 px-2 sm:gap-1 sm:px-6" aria-label="Owner">
-      {items.map((item) => {
-        const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
-        return (
-          <Link
-            key={item.href}
-            href={item.href}
-            className={cn(
-              "relative flex flex-1 items-center justify-center gap-1.5 px-1 py-2.5 text-[0.74rem] font-medium whitespace-nowrap transition-colors sm:flex-none sm:px-3 sm:text-[0.8rem]",
-              active ? "text-forest" : "text-muted hover:text-forest",
-            )}
-          >
-            <item.icon className="size-3.5 shrink-0 sm:size-4" aria-hidden />
-            {item.label}
-            <span
+    <div className="pointer-events-none fixed inset-x-0 bottom-0 z-50 flex justify-center px-3 pb-[max(0.85rem,env(safe-area-inset-bottom))]">
+      <nav
+        aria-label="Owner"
+        className="pointer-events-auto flex items-center gap-1 rounded-full border border-line/80 bg-white/85 p-1.5 shadow-[0_18px_45px_-16px_rgba(27,58,44,0.5)] backdrop-blur-xl supports-[backdrop-filter]:bg-white/70"
+      >
+        {items.map((item) => {
+          const active = item.exact ? pathname === item.href : pathname.startsWith(item.href);
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              aria-current={active ? "page" : undefined}
               className={cn(
-                "absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-clay transition-transform duration-300",
-                active ? "scale-x-100" : "scale-x-0",
+                "relative flex items-center justify-center gap-1 rounded-full px-2.5 py-2 text-[0.72rem] font-medium whitespace-nowrap transition-all duration-200 sm:gap-2 sm:px-5 sm:py-2.5 sm:text-[0.82rem]",
+                active
+                  ? "bg-forest text-cream shadow-[0_6px_18px_-8px_rgba(27,58,44,0.85)]"
+                  : "text-muted hover:bg-shell/70 hover:text-forest",
               )}
-              aria-hidden
-            />
-          </Link>
-        );
-      })}
-    </nav>
+            >
+              <item.icon className="size-4 shrink-0" aria-hidden />
+              {item.label}
+            </Link>
+          );
+        })}
+      </nav>
+    </div>
   );
 }

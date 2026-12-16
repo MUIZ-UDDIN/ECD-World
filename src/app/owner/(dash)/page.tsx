@@ -1,31 +1,69 @@
 import Link from "next/link";
 import { ArrowUpRight, Banknote, ClipboardList, History, PackageX, TrendingUp } from "lucide-react";
+import { ExportMenu } from "@/components/owner/export-menu";
 import { PaymentPill, StatCard, StatusPill } from "@/components/owner/ui";
 import { formatPrice, timeAgo } from "@/lib/owner-format";
-import { getOwnerDashboard } from "@/lib/owner-stats";
+import { getOwnerDashboard, parseRange, RANGE_OPTIONS } from "@/lib/owner-stats";
 
 export const dynamic = "force-dynamic";
 
-export default async function OwnerDashboardPage() {
-  const stats = await getOwnerDashboard();
+export default async function OwnerDashboardPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ range?: string }>;
+}) {
+  const { range: rangeParam } = await searchParams;
+  const range = parseRange(rangeParam);
+  const stats = await getOwnerDashboard(range);
   const max = Math.max(...stats.series.map((day) => day.revenue), 1);
   const alerts = stats.outOfStock + stats.lowStockCount;
+  const seriesTotal = stats.series.reduce((sum, day) => sum + day.revenue, 0);
+  const tailCount = stats.series.length;
+  const labelStep = tailCount <= 12 ? 1 : 5;
 
   return (
     <div>
-      <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">Overview</p>
-      <h1 className="mt-1 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
-        Dashboard
-      </h1>
-      <p className="mt-1.5 max-w-xl text-[0.84rem] text-muted">
-        Live from your website — every order, payment and stock change as it happens.
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">
+            Overview
+          </p>
+          <h1 className="mt-1 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
+            Dashboard
+          </h1>
+          <p className="mt-1.5 max-w-xl text-[0.84rem] text-muted">
+            Live from your website — every order, payment and stock change as it happens.
+          </p>
+        </div>
+        <ExportMenu range={range} />
+      </div>
 
-      <div className="mt-6 grid grid-cols-2 gap-3 lg:grid-cols-4">
+      <div className="mt-5 flex flex-wrap items-center gap-1.5" role="group" aria-label="Date range">
+        {RANGE_OPTIONS.map((option) => {
+          const active = option.key === range;
+          return (
+            <Link
+              key={option.key}
+              href={option.key === "30d" ? "/owner" : `/owner?range=${option.key}`}
+              aria-current={active ? "true" : undefined}
+              className={`rounded-full border px-3.5 py-1.5 text-[0.76rem] font-medium transition-colors ${
+                active
+                  ? "border-forest bg-forest text-cream"
+                  : "border-line bg-white/70 text-forest hover:border-forest/30"
+              }`}
+            >
+              <span className="sm:hidden">{option.short}</span>
+              <span className="hidden sm:inline">{option.label}</span>
+            </Link>
+          );
+        })}
+      </div>
+
+      <div className="mt-4 grid grid-cols-2 gap-3 lg:grid-cols-4">
         <StatCard
           label="Revenue"
           value={formatPrice(stats.revenue)}
-          hint={`${formatPrice(stats.monthRevenue)} this month · avg ${formatPrice(stats.avgOrder)}`}
+          hint={`${stats.rangeOrders} ${stats.rangeOrders === 1 ? "order" : "orders"} · avg ${formatPrice(stats.avgOrder)}`}
           icon={<Banknote className="size-4 text-forest" />}
         />
         <StatCard
@@ -33,7 +71,7 @@ export default async function OwnerDashboardPage() {
           value={formatPrice(stats.profit)}
           hint={
             stats.costCoverage.total === 0
-              ? "No priced orders yet"
+              ? "No priced orders in this range"
               : stats.costCoverage.known < stats.costCoverage.total
                 ? `Cost price set for ${stats.costCoverage.known} of ${stats.costCoverage.total} sold items`
                 : "Revenue minus cost price"
@@ -44,7 +82,7 @@ export default async function OwnerDashboardPage() {
         <StatCard
           label="Active orders"
           value={String(stats.activeOrders)}
-          hint={`${stats.orders} orders in total`}
+          hint={`${stats.rangeOrders} ${stats.rangeOrders === 1 ? "order" : "orders"} in ${stats.range.label.toLowerCase()}`}
           icon={<ClipboardList className="size-4 text-forest" />}
         />
         <StatCard
@@ -58,32 +96,47 @@ export default async function OwnerDashboardPage() {
 
       <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <div className="rounded-2xl border border-line bg-white/70 p-4 sm:p-5 lg:col-span-2">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
-              Revenue · last 14 days
+              Revenue · {stats.range.label}
             </h2>
-            <span className="text-[0.72rem] text-muted">
-              {formatPrice(stats.series.reduce((sum, day) => sum + day.revenue, 0))}
-            </span>
+            <span className="text-[0.72rem] text-muted">{formatPrice(seriesTotal)}</span>
           </div>
-          <div className="mt-5 flex h-40 items-end gap-1.5">
-            {stats.series.map((day) => (
-              <div
-                key={day.date}
-                className="flex h-full flex-1 flex-col items-center justify-end gap-1.5"
-                title={`${day.label}: ${formatPrice(day.revenue)} · ${day.orders} orders`}
-              >
-                <div className="flex w-full flex-1 items-end">
-                  <div
-                    className={`w-full rounded-t-md ${day.revenue > 0 ? "bg-forest/25" : "bg-sand"}`}
-                    style={{
-                      height: day.revenue > 0 ? `${Math.max(8, (day.revenue / max) * 100)}%` : "3px",
-                    }}
-                  />
+          <div className="mt-5 flex h-40 items-end gap-[2px] sm:gap-1.5">
+            {stats.series.map((day, index) => {
+              const showLabel =
+                index % labelStep === 0 || index === stats.series.length - 1;
+              const shortLabel =
+                day.key.length === 10 ? day.label.split(" ")[0] : day.label;
+              return (
+                <div
+                  key={day.date}
+                  className="flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+                  title={`${day.label}: ${formatPrice(day.revenue)} · ${day.orders} ${
+                    day.orders === 1 ? "order" : "orders"
+                  }`}
+                >
+                  <div className="flex w-full flex-1 items-end">
+                    <div
+                      className={`w-full rounded-t-md ${day.revenue > 0 ? "bg-forest/25" : "bg-sand"}`}
+                      style={{
+                        height:
+                          day.revenue > 0
+                            ? `${Math.max(8, (day.revenue / max) * 100)}%`
+                            : "3px",
+                      }}
+                    />
+                  </div>
+                  <span
+                    className={`text-[0.55rem] whitespace-nowrap text-muted ${
+                      showLabel ? "" : "invisible"
+                    }`}
+                  >
+                    {shortLabel}
+                  </span>
                 </div>
-                <span className="text-[0.55rem] text-muted">{day.label.split(" ")[0]}</span>
-              </div>
-            ))}
+              );
+            })}
           </div>
         </div>
 
@@ -93,8 +146,8 @@ export default async function OwnerDashboardPage() {
           </h2>
           {stats.payments.length === 0 ? (
             <p className="mt-3 text-[0.8rem] leading-relaxed text-muted">
-              No sales yet. Once orders come in you&apos;ll see how much was paid by cash, card and
-              online transfer.
+              No sales in {stats.range.label.toLowerCase()}. Once orders come in you&apos;ll see how
+              much was paid by cash, card and online transfer.
             </p>
           ) : (
             <ul className="mt-3 space-y-2.5">
@@ -208,7 +261,7 @@ export default async function OwnerDashboardPage() {
         <div className="rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
           <div className="flex items-center justify-between">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
-              Top products
+              Top products · {stats.range.label}
             </h2>
             <Link href="/owner/stock" className="text-[0.72rem] text-forest hover:text-clay">
               Stock
@@ -216,7 +269,7 @@ export default async function OwnerDashboardPage() {
           </div>
           {stats.topProducts.length === 0 ? (
             <p className="mt-3 text-[0.8rem] leading-relaxed text-muted">
-              No sales yet. Once orders arrive they are ranked here by revenue.
+              No sales in this range. Once orders arrive they are ranked here by revenue.
             </p>
           ) : (
             <ul className="mt-3 space-y-2.5">

@@ -4,6 +4,25 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-16 — Owner dashboard UX upgrades (floating nav, bell, date range, CSV exports)
+
+- **Floating nav:** `owner-nav.tsx` is now a fixed bottom-centre pill (brand forest active pill, backdrop
+  blur), works on phone and desktop; layout keeps safe-area bottom padding.
+- **Orders mobile filter:** horizontal-scroll pills replaced by a styled dropdown (`orders-filter.tsx`) on
+  mobile; desktop keeps pills.
+- **Notification bell:** `owner-bell.tsx` in header shows unseen activity count (excludes Owner's own
+  actions), clears on opening Activity via `ownerMarkActivitySeenAction` storing `owner:activitySeenAt`.
+- **Date range:** `owner-stats.ts` rewritten for 7d / 30d / 90d / month / all-time with bucketed series
+  (daily, weekly, monthly). Overview, payments, top products and profit follow the selected range; active
+  orders and stock alerts stay current.
+- **CSV export:** new `GET /api/owner/export` (owner session required, 401 otherwise) with types summary,
+  revenue, orders (respects status + q, defaults all time), payments, products, stock (respects q), activity.
+  Overview has an Export CSV menu; Orders / Stock / Activity have Export CSV links.
+- Verified locally: range totals 2,350 (30d) / 3,150 (90d) / 4,150 (all), payment split, 7→12 chart bars,
+  bell 1 unseen → clears → 1 after new order, mobile dropdown filter, all 7 CSV types + filters + 401.
+
+---
+
 ## 2026-12-16 — Online owner dashboard + worker attribution + payment methods
 
 - **Online owner dashboard** at `/owner` (website routes, works on any phone; PWA manifest + icons for

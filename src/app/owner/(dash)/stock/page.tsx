@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { ExportLink } from "@/components/owner/ui";
 import { formatPrice } from "@/lib/owner-format";
 import { getOwnerStock } from "@/lib/owner-stats";
 
@@ -25,14 +26,23 @@ export default async function OwnerStockPage({
 
   return (
     <div>
-      <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">Inventory</p>
-      <h1 className="mt-1 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
-        Stock
-      </h1>
-      <p className="mt-1.5 text-[0.84rem] text-muted">
-        {data.total} {data.total === 1 ? "product" : "products"}
-        {q ? ` matching “${q}”` : ""} · updated by the product manager on the desktop app
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">
+            Inventory
+          </p>
+          <h1 className="mt-1 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
+            Stock
+          </h1>
+          <p className="mt-1.5 text-[0.84rem] text-muted">
+            {data.total} {data.total === 1 ? "product" : "products"}
+            {q ? ` matching “${q}”` : ""} · updated by the product manager on the desktop app
+          </p>
+        </div>
+        <ExportLink
+          href={`/api/owner/export?type=stock${q ? `&q=${encodeURIComponent(q)}` : ""}`}
+        />
+      </div>
 
       <form action="/owner/stock" className="mt-5 flex gap-2">
         <label className="relative flex-1">

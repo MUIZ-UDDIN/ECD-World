@@ -44,6 +44,16 @@ export async function ownerLoginAction(
   redirect("/owner");
 }
 
+export async function ownerMarkActivitySeenAction() {
+  await requireOwner();
+  const now = new Date().toISOString();
+  await prisma.setting.upsert({
+    where: { key: "owner:activitySeenAt" },
+    update: { value: now },
+    create: { key: "owner:activitySeenAt", value: now },
+  });
+}
+
 export async function ownerLogoutAction() {
   await destroyOwnerSession();
   redirect("/owner/login");
