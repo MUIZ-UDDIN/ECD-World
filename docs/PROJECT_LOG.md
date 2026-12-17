@@ -4,6 +4,38 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-17 — Faster owner navigation, escalating lockouts, equal-height dashboard rows
+
+- **Navigation speed:** production timings were 1.1–2.7s per tab. Added `owner/(dash)/loading.tsx`
+  skeleton (enables instant/loading-boundary prefetch on tab clicks), moved the header bell into
+  `OwnerBellServer` inside `<Suspense>` (no longer blocks layout), `getOwnerDashboard` now runs 5
+  parallel scoped queries (range-scoped orders with minimal selects + active count + take-5 recent),
+  `getOwnerOrders`/`getOwnerActivity` fetch count+page in parallel, `getOwnerStaff` replaced 2n
+  per-staff queries with 4 parallel groupBy queries. Local build verified: click→URL boundary ~90ms
+  (was waiting for full RSC); DB-side latency remains location-dependent (functions already `sin1`).
+- **Escalating login lockout (`LoginGuard`):** replaces 15-min flat limit for owner/staff logins.
+  Attempts 1–5: "5 of 6 … 1 of 6 attempts remaining."; 6th failure: locked 1 minute; after the first
+  lock expires, any single wrong attempt locks 30 minutes; success clears the guard. Both owner form
+  and desktop staff login show the messages (owner verified in browser; staff API verified). Fixed
+  message bug where a 1-minute lock said "30 minutes" (threshold based on retryAfter).
+- **Session revocation:** added `StaffUser.tokenVersion`; password change/edit increments it and
+  heartbeat/sync reject old tokens (verified heartbeat 200 → 401 after bump). `tokenVersion` default 0
+  keeps existing tokens valid until a password change.
+- **Equal-height dashboard rows:** removed `items-start` from Overview grids so cards sharing a row
+  stretch to equal height (Revenue ↔ Payment methods, Recent orders ↔ Worker activity, Top products
+  ↔ Low stock) even when one side is empty; empty-state text centered with `flex-1`. Verified local:
+  empty 239/239, 176/176, 113/113; seeded 239/239, 384/384, 289/289 with lists filling cards.
+- **Security follow-ups:** fixed duplicate `img-src` CSP directive (browser console); CSP now also has
+  `script-src-attr 'none'`, `frame-src 'none'`, `worker-src 'self'`, `manifest-src`, `media-src`,
+  `upgrade-insecure-requests`; `/owner/*` responses get `Cache-Control: private, no-store, max-age=0`;
+  image responses add `CSP default-src 'none'; sandbox`; sync body arrays capped; `clientIp` prefers
+  `x-vercel-forwarded-for`. Residual: CSP `'unsafe-inline'` for Next bootstrap/styles; Prisma CLI
+  tooling advisories need Prisma 7.
+- **Desktop:** no code change required this round (v2.2.2 installer stays current); server messages
+  surface in the existing login error area.
+
+---
+
 ## 2026-12-17 — Security audit & hardening + dashboard flex-fill cards; desktop v2.2.2
 
 - **Critical data leak fixed:** `/api/sync` snapshot returned every Setting row (including

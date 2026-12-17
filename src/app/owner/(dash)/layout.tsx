@@ -1,17 +1,13 @@
 import type { Metadata } from "next";
 import Image from "next/image";
 import Link from "next/link";
+import { Suspense } from "react";
 import { LogOut } from "lucide-react";
-import { OwnerBell } from "@/components/owner/owner-bell";
+import { OwnerBellServer } from "@/components/owner/owner-bell-server";
 import { OwnerLiveRefresh } from "@/components/owner/owner-live-refresh";
 import { OwnerNav } from "@/components/owner/owner-nav";
 import { ownerLogoutAction } from "@/lib/owner-actions";
 import { requireOwner } from "@/lib/owner-auth";
-import {
-  getOwnerRecentActivity,
-  getUnseenActivityCount,
-} from "@/lib/owner-stats";
-import { getOwnerRevision } from "@/lib/sync-revision";
 
 export const metadata: Metadata = {
   title: "Owner dashboard",
@@ -21,15 +17,10 @@ export const metadata: Metadata = {
 
 export default async function OwnerLayout({ children }: { children: React.ReactNode }) {
   await requireOwner();
-  const [unseen, recentActivity, revision] = await Promise.all([
-    getUnseenActivityCount(),
-    getOwnerRecentActivity(5),
-    getOwnerRevision(),
-  ]);
 
   return (
     <div className="min-h-dvh bg-cream">
-      <OwnerLiveRefresh initialRevision={revision} />
+      <OwnerLiveRefresh />
       <header className="sticky top-0 z-40 border-b border-line bg-cream/92 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
           <Link href="/owner" className="flex items-center gap-2.5">
@@ -49,7 +40,16 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
           </Link>
 
           <div className="flex items-center gap-2">
-            <OwnerBell initialUnseen={unseen} activities={recentActivity} />
+            <Suspense
+              fallback={
+                <span
+                  className="inline-flex size-9 items-center justify-center rounded-full border border-line bg-white/70"
+                  aria-hidden
+                />
+              }
+            >
+              <OwnerBellServer />
+            </Suspense>
             <form action={ownerLogoutAction}>
               <button
                 type="submit"

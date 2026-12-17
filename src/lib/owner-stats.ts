@@ -4,8 +4,6 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { timeAgo } from "@/lib/owner-format";
 
-const ACTIVE_STATUSES = new Set(["new", "confirmed", "packed", "shipped"]);
-
 export type RangeKey = "7d" | "30d" | "90d" | "month" | "all" | "custom";
 
 export const RANGE_OPTIONS: { key: Exclude<RangeKey, "custom">; label: string; short: string }[] = [
@@ -231,22 +229,56 @@ export function buildBuckets(selection: RangeSelection): {
 
 export async function getOwnerDashboard(selection: RangeSelection) {
   const { buckets, since, until, label } = buildBuckets(selection);
+  const rangeWhere =
+    since || until
+      ? {
+          createdAt: {
+            ...(since ? { gte: since } : {}),
+            ...(until ? { lt: until } : {}),
+          },
+        }
+      : {};
 
-  const [orders, products, activities] = await Promise.all([
-    prisma.order.findMany({ orderBy: { createdAt: "desc" }, include: { items: true } }),
+  // Everything runs in parallel: orders only for the selected range, a tiny
+  // recent-orders query, minimal product fields and one active-orders count.
+  const [orders, recentOrders, products, activities, activeOrders] = await Promise.all([
+    prisma.order.findMany({
+      where: { ...rangeWhere, status: { not: "cancelled" } },
+      select: {
+        subtotal: true,
+        paymentMethod: true,
+        createdAt: true,
+        items: {
+          select: { productSlug: true, name: true, quantity: true, unitPrice: true },
+        },
+      },
+    }),
+    prisma.order.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 5,
+      select: {
+        id: true,
+        reference: true,
+        channel: true,
+        status: true,
+        customerName: true,
+        city: true,
+        paymentMethod: true,
+        subtotal: true,
+        quoteCount: true,
+        createdAt: true,
+      },
+    }),
     prisma.product.findMany({
       select: { slug: true, name: true, costPrice: true, stock: true, inStock: true },
     }),
     prisma.activityLog.findMany({ orderBy: { createdAt: "desc" }, take: 8 }),
+    prisma.order.count({
+      where: { status: { in: ["new", "confirmed", "packed", "shipped"] } },
+    }),
   ]);
 
-  const allCounted = orders.filter((order) => order.status !== "cancelled");
-  const counted = allCounted.filter((order) => {
-    const time = new Date(order.createdAt).getTime();
-    if (since && time < since.getTime()) return false;
-    if (until && time >= until.getTime()) return false;
-    return true;
-  });
+  const counted = orders;
 
   const costBySlug = new Map(products.map((product) => [product.slug, product.costPrice]));
 
@@ -318,9 +350,8 @@ export async function getOwnerDashboard(selection: RangeSelection) {
     cost,
     profit: revenue - cost,
     costCoverage: { known: knownItems, total: totalItems },
-    orders: orders.length,
     rangeOrders: counted.length,
-    activeOrders: orders.filter((order) => ACTIVE_STATUSES.has(order.status)).length,
+    activeOrders,
     outOfStock: products.filter((product) => !product.inStock).length,
     lowStockCount: products.filter((product) => product.stock !== null && product.stock <= 5).length,
     avgOrder: counted.length ? Math.round(revenue / counted.length) : 0,
@@ -328,7 +359,7 @@ export async function getOwnerDashboard(selection: RangeSelection) {
     topProducts: [...topMap.values()].sort((a, b) => b.revenue - a.revenue).slice(0, 5),
     payments: [...paymentMap.values()].sort((a, b) => b.total - a.total),
     lowStock,
-    recentOrders: orders.slice(0, 5),
+    recentOrders,
     activities,
   };
 }
@@ -361,16 +392,29 @@ export async function getOwnerOrders({
         }
       : {}),
   };
-  const total = await prisma.order.count({ where });
+  const requestedPage = Math.max(1, page);
+  const [total, firstBatch] = await Promise.all([
+    prisma.order.count({ where }),
+    prisma.order.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      include: { items: true },
+      skip: (requestedPage - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(Math.max(1, page), pages);
-  const items = await prisma.order.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-    include: { items: true },
-    skip: (safePage - 1) * pageSize,
-    take: pageSize,
-  });
+  const safePage = Math.min(requestedPage, pages);
+  const items =
+    safePage === requestedPage
+      ? firstBatch
+      : await prisma.order.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          include: { items: true },
+          skip: (safePage - 1) * pageSize,
+          take: pageSize,
+        });
   return { items, total, page: safePage, pages, pageSize };
 }
 
@@ -503,38 +547,65 @@ export type StaffRow = {
 const STAFF_ONLINE_WINDOW_MS = 75_000;
 
 export async function getOwnerStaff(): Promise<StaffRow[]> {
-  const staff = await prisma.staffUser.findMany({ orderBy: { createdAt: "asc" } });
-  const now = Date.now();
-  const rows = await Promise.all(
-    staff.map(async (member) => {
-      const [actions, sales] = await Promise.all([
-        prisma.activityLog.count({
-          where: { OR: [{ staffId: member.id }, { worker: member.name }] },
-        }),
-        prisma.order.aggregate({
-          where: { channel: "shop", staffId: member.id },
-          _count: { _all: true },
-          _sum: { subtotal: true },
-        }),
-      ]);
-      return {
-        id: member.id,
-        name: member.name,
-        username: member.username,
-        active: member.active,
-        online:
-          member.active &&
-          member.lastSeenAt !== null &&
-          now - member.lastSeenAt.getTime() < STAFF_ONLINE_WINDOW_MS,
-        lastLoginAt: member.lastLoginAt ? member.lastLoginAt.toISOString() : "",
-        lastSeenAt: member.lastSeenAt ? member.lastSeenAt.toISOString() : "",
-        createdAt: member.createdAt.toISOString(),
-        actions,
-        salesCount: sales._count._all,
-        salesTotal: sales._sum.subtotal ?? 0,
-      };
+  // One round trip for every staff member's counters (instead of 2 queries each).
+  const [staff, actionsByStaff, legacyByWorker, salesByStaff] = await Promise.all([
+    prisma.staffUser.findMany({ orderBy: { createdAt: "asc" } }),
+    prisma.activityLog.groupBy({
+      by: ["staffId"],
+      where: { staffId: { not: null } },
+      _count: { _all: true },
     }),
-  );
+    prisma.activityLog.groupBy({
+      by: ["worker"],
+      where: { staffId: null },
+      _count: { _all: true },
+    }),
+    prisma.order.groupBy({
+      by: ["staffId"],
+      where: { channel: "shop", staffId: { not: null } },
+      _count: { _all: true },
+      _sum: { subtotal: true },
+    }),
+  ]);
+
+  const now = Date.now();
+  const actionCount = new Map<string, number>();
+  for (const row of actionsByStaff) {
+    if (row.staffId) actionCount.set(row.staffId, row._count._all);
+  }
+  const legacyCount = new Map<string, number>();
+  for (const row of legacyByWorker) {
+    legacyCount.set(row.worker, row._count._all);
+  }
+  const salesTotals = new Map<string, { count: number; total: number }>();
+  for (const row of salesByStaff) {
+    if (row.staffId) {
+      salesTotals.set(row.staffId, {
+        count: row._count._all,
+        total: row._sum.subtotal ?? 0,
+      });
+    }
+  }
+
+  const rows = staff.map((member) => {
+    const sales = salesTotals.get(member.id) ?? { count: 0, total: 0 };
+    return {
+      id: member.id,
+      name: member.name,
+      username: member.username,
+      active: member.active,
+      online:
+        member.active &&
+        member.lastSeenAt !== null &&
+        now - member.lastSeenAt.getTime() < STAFF_ONLINE_WINDOW_MS,
+      lastLoginAt: member.lastLoginAt ? member.lastLoginAt.toISOString() : "",
+      lastSeenAt: member.lastSeenAt ? member.lastSeenAt.toISOString() : "",
+      createdAt: member.createdAt.toISOString(),
+      actions: (actionCount.get(member.id) ?? 0) + (legacyCount.get(member.name) ?? 0),
+      salesCount: sales.count,
+      salesTotal: sales.total,
+    };
+  });
   return rows.sort((a, b) => Number(b.online) - Number(a.online) || a.name.localeCompare(b.name));
 }
 
@@ -560,31 +631,45 @@ export async function getOwnerActivity({
   const filterWhere = activityFilterWhere(filter);
   let where: Prisma.ActivityLogWhereInput = filterWhere;
   const member = memberId.trim();
+  let memberStaffName: string | null = null;
   if (member) {
     const staff = await prisma.staffUser.findUnique({
       where: { id: member },
       select: { name: true },
     });
+    memberStaffName = staff?.name ?? null;
     where = {
       AND: [
         filterWhere,
         {
           OR: [
             { staffId: member },
-            ...(staff ? [{ worker: staff.name }] : []),
+            ...(memberStaffName ? [{ worker: memberStaffName }] : []),
           ],
         },
       ],
     };
   }
-  const total = await prisma.activityLog.count({ where });
+  const requestedPage = Math.max(1, page);
+  const [total, firstBatch] = await Promise.all([
+    prisma.activityLog.count({ where }),
+    prisma.activityLog.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (requestedPage - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
   const pages = Math.max(1, Math.ceil(total / pageSize));
-  const safePage = Math.min(Math.max(1, page), pages);
-  const items = await prisma.activityLog.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-    skip: (safePage - 1) * pageSize,
-    take: pageSize,
-  });
+  const safePage = Math.min(requestedPage, pages);
+  const items =
+    safePage === requestedPage
+      ? firstBatch
+      : await prisma.activityLog.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          skip: (safePage - 1) * pageSize,
+          take: pageSize,
+        });
   return { items, total, page: safePage, pageSize, pages };
 }

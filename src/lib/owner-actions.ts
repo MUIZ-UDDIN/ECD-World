@@ -13,11 +13,11 @@ import {
 } from "@/lib/owner-auth";
 import { clientIp } from "@/lib/rate-limit";
 import {
-  dbCheckRateLimit,
-  dbClearRateLimit,
-  dbRecordFailure,
-  limitKey,
-} from "@/lib/rate-limit-db";
+  checkLoginGuard,
+  clearLoginGuard,
+  loginGuardKey,
+  recordLoginFailure,
+} from "@/lib/login-guard";
 
 export type OwnerLoginState = { error?: string } | null;
 
@@ -34,18 +34,22 @@ export async function ownerLoginAction(
   if (!email || !password) return { error: "Enter your email and password." };
 
   const ip = clientIp(await headers());
-  const key = limitKey(`owner-login:${ip}:${email.toLowerCase()}`);
-  const limit = await dbCheckRateLimit(key, 6);
-  if (!limit.ok) {
-    return { error: `Too many attempts. Try again in ${Math.ceil(limit.retryAfter / 60)} minutes.` };
+  const guardKey = loginGuardKey("owner", ip, email);
+  const guard = await checkLoginGuard(guardKey);
+  if (guard.locked) {
+    return { error: guard.message };
   }
 
   if (!(await verifyOwnerCredentials(email, password))) {
-    await dbRecordFailure(key, 15 * 60 * 1000);
-    return { error: "Those details don't match the owner account." };
+    const failure = await recordLoginFailure(guardKey);
+    return {
+      error: failure.locked
+        ? failure.message
+        : `Those details don't match the owner account. ${failure.message}`,
+    };
   }
 
-  await dbClearRateLimit(key);
+  await clearLoginGuard(guardKey);
   await createOwnerSession();
   redirect("/owner");
 }

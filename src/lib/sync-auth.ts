@@ -27,8 +27,8 @@ export async function syncStaff(request: Request) {
   if (!session) return null;
   const staff = await prisma.staffUser.findUnique({
     where: { id: session.id },
-    select: { id: true, name: true, username: true, active: true },
+    select: { id: true, name: true, username: true, active: true, tokenVersion: true },
   });
-  if (!staff || !staff.active) return null;
+  if (!staff || !staff.active || staff.tokenVersion !== session.tokenVersion) return null;
   return { id: staff.id, name: staff.name, username: staff.username };
 }

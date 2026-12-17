@@ -62,5 +62,11 @@ export async function dbConsumeRateLimit(key: string, limit: number, windowMs: n
     create: { key, count: 1, resetAt: freshReset },
     update: { count, resetAt },
   });
+  // Opportunistic cleanup of stale buckets so the table stays tiny.
+  if (Math.random() < 0.02) {
+    void prisma.rateLimit
+      .deleteMany({ where: { resetAt: { lt: new Date(Date.now() - 86_400_000) } } })
+      .catch(() => undefined);
+  }
   return { ok: true, retryAfter: 0 };
 }

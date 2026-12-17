@@ -270,14 +270,17 @@ export async function POST(request: Request) {
   // Identity always comes from the verified staff session, never from the payload.
   const worker = staff.name.slice(0, 60);
   const staffId = staff.id;
-  const products = Array.isArray(body.products) ? body.products : [];
-  const deletedSlugs = Array.isArray(body.deletedSlugs) ? body.deletedSlugs : [];
+  const products = (Array.isArray(body.products) ? body.products : []).slice(0, 500);
+  const deletedSlugs = (Array.isArray(body.deletedSlugs) ? body.deletedSlugs : []).slice(0, 500);
   const updates: OrderUpdate[] = [
     ...(Array.isArray(body.orderUpdates) ? body.orderUpdates : []),
     ...(Array.isArray(body.orderStatuses) ? body.orderStatuses : []),
-  ];
+  ].slice(0, 500);
 
-  const shopSales: ShopSaleInput[] = Array.isArray(body.shopSales) ? body.shopSales : [];
+  const shopSales: ShopSaleInput[] = (Array.isArray(body.shopSales) ? body.shopSales : []).slice(
+    0,
+    200,
+  );
   const saleResults: SaleResult[] = [];
 
   // ---- apply shop (onsite) sales from the desktop app ----
@@ -296,6 +299,7 @@ export async function POST(request: Request) {
       }
 
       const saleItems = (Array.isArray(sale.items) ? sale.items : [])
+        .slice(0, 50)
         .map((item) => ({
           slug: String(item?.slug ?? ""),
           quantity: Math.max(1, Math.min(99, Number.parseInt(String(item?.quantity ?? 1), 10) || 1)),

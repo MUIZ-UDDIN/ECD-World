@@ -3,13 +3,16 @@
 import { useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 
+const POLL_VISIBLE_MS = 5000;
+const POLL_HIDDEN_MS = 20000;
+
 /**
- * Keeps an open owner dashboard fresh: polls the tiny revision endpoint and
- * soft-refreshes the server components the moment anything changes.
+ * Keeps an open owner dashboard fresh: seeds the current revision then polls
+ * the tiny revision endpoint and soft-refreshes when data changes.
  */
-export function OwnerLiveRefresh({ initialRevision }: { initialRevision: string }) {
+export function OwnerLiveRefresh({ initialRevision }: { initialRevision?: string }) {
   const router = useRouter();
-  const revisionRef = useRef(initialRevision);
+  const revisionRef = useRef(initialRevision ?? "");
   const refreshingUntil = useRef(0);
 
   useEffect(() => {
@@ -17,7 +20,7 @@ export function OwnerLiveRefresh({ initialRevision }: { initialRevision: string 
     let timer: number | null = null;
     let busy = false;
 
-    const check = async () => {
+    const poll = async () => {
       if (busy || document.visibilityState === "hidden") return;
       if (Date.now() < refreshingUntil.current) return;
       const active = document.activeElement;
@@ -27,7 +30,13 @@ export function OwnerLiveRefresh({ initialRevision }: { initialRevision: string 
         const response = await fetch("/api/owner/revision", { cache: "no-store" });
         if (!response.ok) return;
         const data = (await response.json()) as { revision?: string };
-        if (!stopped && data.revision && data.revision !== revisionRef.current) {
+        if (!data.revision) return;
+        if (!revisionRef.current) {
+          // First poll seeds the baseline without triggering a refresh.
+          revisionRef.current = data.revision;
+          return;
+        }
+        if (!stopped && data.revision !== revisionRef.current) {
           revisionRef.current = data.revision;
           refreshingUntil.current = Date.now() + 2000;
           router.refresh();
@@ -39,20 +48,21 @@ export function OwnerLiveRefresh({ initialRevision }: { initialRevision: string 
       }
     };
 
-    const schedule = () => {
+    const loop = async () => {
       if (stopped) return;
-      const delay = document.visibilityState === "visible" ? 5000 : 20000;
-      timer = window.setTimeout(async () => {
-        await check();
-        schedule();
-      }, delay);
+      await poll();
+      if (stopped) return;
+      timer = window.setTimeout(
+        () => void loop(),
+        document.visibilityState === "visible" ? POLL_VISIBLE_MS : POLL_HIDDEN_MS,
+      );
     };
+
+    timer = window.setTimeout(() => void loop(), initialRevision ? POLL_VISIBLE_MS : 350);
 
     const onWake = () => {
-      if (document.visibilityState === "visible") void check();
+      if (document.visibilityState === "visible") void poll();
     };
-
-    schedule();
     window.addEventListener("focus", onWake);
     document.addEventListener("visibilitychange", onWake);
     return () => {
@@ -61,7 +71,7 @@ export function OwnerLiveRefresh({ initialRevision }: { initialRevision: string 
       window.removeEventListener("focus", onWake);
       document.removeEventListener("visibilitychange", onWake);
     };
-  }, [router]);
+  }, [router, initialRevision]);
 
   return null;
 }

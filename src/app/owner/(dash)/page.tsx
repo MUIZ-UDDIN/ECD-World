@@ -125,7 +125,7 @@ export default async function OwnerDashboardPage({
         />
       </div>
 
-      <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <div className="rounded-2xl border border-line bg-white/70 p-4 sm:p-5 lg:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
@@ -175,7 +175,7 @@ export default async function OwnerDashboardPage({
             Payment methods
           </h2>
           {stats.payments.length === 0 ? (
-            <p className="mt-3 text-[0.8rem] leading-relaxed text-muted">
+            <p className="mt-3 flex flex-1 items-center justify-center text-center text-[0.8rem] leading-relaxed text-muted">
               No sales in {stats.range.label.toLowerCase()}. Once orders come in you&apos;ll see how
               much was paid by cash, card and online transfer.
             </p>
@@ -199,7 +199,7 @@ export default async function OwnerDashboardPage({
         </div>
       </div>
 
-      <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
+      <div className="mt-4 grid gap-4 lg:grid-cols-3">
         <div className="flex max-h-[24rem] flex-col overflow-hidden rounded-2xl border border-line bg-white/70 lg:col-span-2">
           <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3.5 sm:px-5">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
@@ -213,7 +213,7 @@ export default async function OwnerDashboardPage({
             </Link>
           </div>
           {stats.recentOrders.length === 0 ? (
-            <p className="px-5 py-10 text-center text-[0.82rem] text-muted">
+            <p className="flex flex-1 items-center justify-center px-5 py-10 text-center text-[0.82rem] text-muted">
               No orders yet. They appear here the moment a customer checks out.
             </p>
           ) : (
@@ -264,7 +264,7 @@ export default async function OwnerDashboardPage({
             </Link>
           </div>
           {stats.activities.length === 0 ? (
-            <p className="px-4 py-8 text-[0.8rem] leading-relaxed text-muted">
+            <p className="flex flex-1 items-center justify-center px-4 py-8 text-center text-[0.8rem] leading-relaxed text-muted">
               Nothing logged yet. Product changes and order updates from the desktop app appear
               here with who did them.
             </p>
@@ -288,7 +288,7 @@ export default async function OwnerDashboardPage({
         </div>
       </div>
 
-      <div className="mt-4 grid items-start gap-4 md:grid-cols-2">
+      <div className="mt-4 grid gap-4 md:grid-cols-2">
         <div className="flex max-h-[20rem] flex-col rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
           <div className="flex shrink-0 items-center justify-between">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
@@ -299,7 +299,7 @@ export default async function OwnerDashboardPage({
             </Link>
           </div>
           {stats.topProducts.length === 0 ? (
-            <p className="mt-3 text-[0.8rem] leading-relaxed text-muted">
+            <p className="mt-3 flex flex-1 items-center justify-center text-center text-[0.8rem] leading-relaxed text-muted">
               No sales in this range. Once orders arrive they are ranked here by revenue.
             </p>
           ) : (
@@ -329,7 +329,7 @@ export default async function OwnerDashboardPage({
             </Link>
           </div>
           {stats.lowStock.length === 0 ? (
-            <p className="mt-3 text-[0.8rem] leading-relaxed text-muted">
+            <p className="mt-3 flex flex-1 items-center justify-center text-center text-[0.8rem] leading-relaxed text-muted">
               Nothing running low. Stock counts set by the product manager appear here when they
               reach 5 or fewer.
             </p>

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { clientIp } from "@/lib/rate-limit";
 import {
-  dbCheckRateLimit,
-  dbClearRateLimit,
-  dbRecordFailure,
-  limitKey,
-} from "@/lib/rate-limit-db";
+  checkLoginGuard,
+  clearLoginGuard,
+  loginGuardKey,
+  recordLoginFailure,
+} from "@/lib/login-guard";
+import { clientIp } from "@/lib/rate-limit";
 import { signStaffToken, verifyStaffPassword } from "@/lib/staff-auth";
 
 export const dynamic = "force-dynamic";
@@ -14,7 +14,6 @@ export const runtime = "nodejs";
 
 // Valid scrypt-format dummy so unknown usernames cost the same as wrong passwords.
 const DUMMY_HASH = `${"00".repeat(16)}:${"00".repeat(32)}`;
-
 const NO_STORE = { "Cache-Control": "no-store" };
 
 export async function POST(request: Request) {
@@ -34,22 +33,27 @@ export async function POST(request: Request) {
     );
   }
 
-  const ip = clientIp(request.headers);
-  const key = limitKey(`staff-login:${ip}:${username}`);
-  const limit = await dbCheckRateLimit(key, 10);
-  if (!limit.ok) {
+  const key = loginGuardKey("staff", clientIp(request.headers), username);
+  const guard = await checkLoginGuard(key);
+  if (guard.locked) {
     return NextResponse.json(
-      { error: `Too many attempts. Try again in ${Math.ceil(limit.retryAfter / 60)} minutes.` },
-      { status: 429, headers: NO_STORE },
+      { error: guard.message },
+      { status: 429, headers: { ...NO_STORE, "Retry-After": String(guard.retryAfter) } },
     );
   }
 
   const staff = await prisma.staffUser.findUnique({ where: { username } });
   const passwordOk = verifyStaffPassword(password, staff?.passwordHash ?? DUMMY_HASH);
   if (!staff || !passwordOk) {
-    await dbRecordFailure(key, 15 * 60 * 1000);
+    const failure = await recordLoginFailure(key);
+    if (failure.locked) {
+      return NextResponse.json(
+        { error: failure.message },
+        { status: 429, headers: { ...NO_STORE, "Retry-After": String(failure.retryAfter) } },
+      );
+    }
     return NextResponse.json(
-      { error: "Invalid username or password." },
+      { error: `Invalid username or password. ${failure.message}` },
       { status: 401, headers: NO_STORE },
     );
   }
@@ -60,13 +64,18 @@ export async function POST(request: Request) {
     );
   }
 
-  await dbClearRateLimit(key);
+  await clearLoginGuard(key);
   const now = new Date();
   await prisma.staffUser.update({
     where: { id: staff.id },
     data: { lastLoginAt: now, lastSeenAt: now },
   });
-  const token = await signStaffToken(staff);
+  const token = await signStaffToken({
+    id: staff.id,
+    username: staff.username,
+    name: staff.name,
+    tokenVersion: staff.tokenVersion,
+  });
   return NextResponse.json(
     {
       ok: true,

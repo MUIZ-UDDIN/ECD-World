@@ -142,11 +142,19 @@ The owner can check the shop from any phone or browser — no install needed:
   page marks everything read (read/unread toggles and bulk actions stay on the Activity page).
   Dashboard insight cards are not repeated on Activity anymore.
 - **Cursor pointer** on buttons/selects across the dashboard (base CSS rule) including the bell.
-- **Overview cards fill their content:** list cards are flex columns (`items-start` grid) capped at
-  24rem (Recent orders + Worker activity) / 20rem (Payment methods, Top products, Low stock). Lists use
-  `flex-1 min-h-0` + thin inner scroll so they fill the card to the bottom divider and only scroll when
-  content overflows — no 3-item cap and no dead space at the end of shorter cards. "All orders" / "All"
-  links open the full lists.
+- **Overview cards fill their content and match row heights:** list cards are flex columns capped at
+  24rem (Recent orders + Worker activity) / 20rem (Payment methods, Top products, Low stock). Grid
+  rows stretch, so cards sharing a row (Revenue + Payment methods, Recent orders + Worker activity,
+  Top products + Low stock) always have the **same height** even when one side is empty. Lists use
+  `flex-1 min-h-0` + thin inner scroll so they fill the card to the bottom border and only scroll
+  when content overflows — no 3-item cap, no dead space, and empty-state text centers in the card.
+  "All orders" / "All" links open the full lists.
+- **Fast navigation:** every dashboard route has an instant loading skeleton (`loading.tsx`) so
+  client-side tab switches paint immediately (nav links prefetch the skeleton); the header bell loads
+  inside `<Suspense>` instead of blocking the page; dashboard queries run in parallel (range orders,
+  recent orders, products, activity, active count), Orders/Activity fetch count + page together, and
+  Team stats are grouped in one round trip (no per-staff queries). Production functions run in
+  `sin1` next to the Neon database (`vercel.json`).
 - **Floating pill navigation** with 5 tabs (Overview / Orders / Stock / Team / Activity) — stacked
   icons+labels on mobile, pills on desktop (`sm:max-w-none` so all five tabs stay inside the pill).
 - **Pagination everywhere:** shared `OwnerPager` (same style as Stock) with **Prev / page numbers /
@@ -196,8 +204,8 @@ values are ignored — and payment methods can only be changed by the owner on t
 | `POST /api/sync` | Body `{ since, products[], deletedSlugs[], orderUpdates[{ id, status }], shopSales[{ clientId, items[{ slug, quantity, unitPrice }], paymentMethod, customerName?, phone?, notes? }] }` → applies shop sales (validates stock, creates `channel: "shop"` orders with `clientRef` + verified `staffId`, decrements stock, activity with verified `staffId`), products, deletions, status-only order updates; returns `{ serverTime, revision, saleResults, products, categories, orders (with channel + clientRef), settings }`. **`settings` is whitelisted to public storefront keys only** (announcement, freeDeliveryThreshold, email, phone, whatsappNumber) — never `owner:*`. |
 | `POST /api/sync/upload` | multipart `file` (JPEG/PNG/WebP/AVIF/GIF only, ≤12 MB, 25 MP pixel cap) → sharp re-encodes to WebP → `{ url }`; errors are generic |
 | `GET /api/images/[id]` | Serves an uploaded product photo (cuid-checked, safe MIME, nosniff, immutable cache) |
-| `POST /api/staff/login` | Body `{ username, password }` → verifies `StaffUser` (scrypt; unknown usernames still pay scrypt time), DB rate-limited (10 failures / 15 min), sets `lastLoginAt`/`lastSeenAt`, returns `{ ok, token, staff }` with `Cache-Control: no-store` |
-| `POST /api/staff/heartbeat` | Bearer staff token → updates `lastSeenAt`; 401 if account disabled/deleted (desktop force signs out) |
+| `POST /api/staff/login` | Body `{ username, password }` → verifies `StaffUser` (scrypt; unknown usernames still pay scrypt time), escalating lockout (5→1 remaining messages, 6th locks 1 min, next wrong locks 30 min; 429 + `Retry-After`), sets `lastLoginAt`/`lastSeenAt`, returns `{ ok, token, staff }` with `Cache-Control: no-store` |
+| `POST /api/staff/heartbeat` | Bearer staff token → updates `lastSeenAt`; 401 if account disabled/deleted or its `tokenVersion` changed (password change revokes sessions; desktop force signs out) |
 | `POST /api/staff/logout` | Bearer staff token → clears `lastSeenAt` (offline immediately) |
 | `GET /api/health` | Minimal liveness → `{ ok: true }` only (no counts, errors or infrastructure details) |
 
@@ -212,23 +220,32 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
   from the token, spoofed `worker`/`staffId` ignored, and desktop order updates cannot touch payment
   methods. Desktop v2.2.2 sends the token (kept in Electron main memory only, never in the renderer or
   storage); launch sync happens only after login.
-- **Persistent DB rate limits (`RateLimit` table, hashed keys, works across serverless instances):**
-  owner login 6 failures / 15 min, staff login 10 failures / 15 min, public order API 10 requests /
-  10 min. Owner login lockout verified live (even correct password blocked while locked).
+- **Escalating login lockout (`LoginGuard` table, hashed IP+username keys, works across serverless
+  instances):** attempts 1–5 reply “N of 6 attempts remaining.”; the **6th failure locks for 1 minute**;
+  after that first lock, **any single wrong attempt locks for 30 minutes**; a successful sign-in clears
+  the guard. Applies to owner login (form message) and staff login (API 401/429, shown in desktop
+  login). Verified live including correct-password-blocked-while-locked. Public order API keeps its
+  `RateLimit` budget of 10 requests / 10 min. `clientIp` prefers Vercel's signed-edge
+  `x-vercel-forwarded-for`, then `x-forwarded-for` (which Vercel overwrites), then `x-real-ip`.
 - **Sessions:** HS256 JWTs via `jose` with issuer + audience + distinct key derivation per context
   (`:owner-session` / `:staff-session`); secret must be configured (`OWNER_SESSION_SECRET` or
   `SYNC_KEY`, ≥16 chars) — no hard-coded fallback. Owner cookie is `HttpOnly`, `Secure` (production),
   `SameSite=Lax`, path `/`, 30 days. Staff tokens expire in 14 days; heartbeat rejects disabled users.
 - **Password & login hygiene:** staff passwords min 8 chars (scrypt); unknown-username logins spend the
+  changed (password change/edit bumps `tokenVersion` and invalidates existing desktop sessions).
+- **Password & login hygiene:** staff passwords min 8 chars (scrypt); unknown-username logins spend the
   same scrypt work as wrong passwords; auth endpoints are `Cache-Control: no-store`.
 - **Input validation:** payment method whitelists on public orders + owner order update (invalid values
   dropped); order reference collision retried on unique conflict; uploads restricted to raster MIME
   types with pixel cap and WebP re-encode (SVG rejected, no raw error internals); image route serves
-  whitelisted MIME with `nosniff`.
-- **Headers (`next.config.ts`):** CSP (production), `X-Frame-Options: DENY`,
-  `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, HSTS,
-  `poweredByHeader: false`, plus `X-Robots-Tag: noindex` on `/owner/*`, `/api/owner/*`,
-  `/api/staff/*`, `/api/sync/*`.
+  whitelisted MIME with `nosniff` + `Content-Security-Policy: default-src 'none'; sandbox`; sync
+  payload arrays capped (500 products/deletions/updates, 200 sales, 50 items per sale).
+- **Headers (`next.config.ts`):** CSP (production; includes `script-src-attr 'none'`, `frame-src
+  'none'`, `worker-src 'self'`, `manifest-src`, `media-src`, `object-src 'none'`,
+  `upgrade-insecure-requests`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
+  `Referrer-Policy`, `Permissions-Policy`, `COOP`, HSTS, `poweredByHeader: false`, plus
+  `X-Robots-Tag: noindex` on `/owner/*`, `/api/owner/*`, `/api/staff/*`, `/api/sync/*` and
+  `Cache-Control: private, no-store, max-age=0` on `/owner/*`.
 - **Electron hardening:** `contextIsolation`, `sandbox`, no `nodeIntegration`, renderer CSP meta,
   `will-navigate` allowlist (external links open in system browser), all permission requests denied;
   preload exposes no token, localStorage/sessionStorage empty (the only same-origin storage is the

@@ -15,10 +15,10 @@ export async function POST(request: Request) {
   }
   const staff = await prisma.staffUser.findUnique({
     where: { id: session.id },
-    select: { id: true, name: true, username: true, active: true },
+    select: { id: true, name: true, username: true, active: true, tokenVersion: true },
   });
-  if (!staff || !staff.active) {
-    return NextResponse.json({ error: "Account disabled." }, { status: 401, headers: NO_STORE });
+  if (!staff || !staff.active || staff.tokenVersion !== session.tokenVersion) {
+    return NextResponse.json({ error: "Session expired." }, { status: 401, headers: NO_STORE });
   }
   await prisma.staffUser.update({ where: { id: staff.id }, data: { lastSeenAt: new Date() } });
   return NextResponse.json(

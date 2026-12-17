@@ -42,7 +42,11 @@ export function clearRateLimit(key: string) {
 }
 
 export function clientIp(headers: Headers) {
-  const forwarded = headers.get("x-forwarded-for");
-  if (forwarded) return forwarded.split(",")[0]?.trim() || "unknown";
-  return headers.get("x-real-ip") ?? "unknown";
+  // Vercel's own edge header is not inherited from the client (unlike a raw
+  // X-Forwarded-For sent to a self-hosted server). Fall back for local use.
+  const vercel = headers.get("x-vercel-forwarded-for")?.split(",")[0]?.trim();
+  if (vercel) return vercel;
+  const forwarded = headers.get("x-forwarded-for")?.split(",")[0]?.trim();
+  if (forwarded) return forwarded;
+  return headers.get("x-real-ip")?.trim() || "unknown";
 }

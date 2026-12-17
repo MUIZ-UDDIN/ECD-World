@@ -75,7 +75,12 @@ export async function ownerUpdateStaffAction(input: {
     if (taken && taken.id !== id) return { ok: false, error: "That username is already taken." };
   }
 
-  const data: { name: string; username: string; passwordHash?: string } = { name, username };
+  const data: {
+    name: string;
+    username: string;
+    passwordHash?: string;
+    tokenVersion?: { increment: number };
+  } = { name, username };
   const newPassword = String(input?.newPassword ?? "");
   const resetting = Boolean(input?.resetPassword);
 
@@ -96,6 +101,8 @@ export async function ownerUpdateStaffAction(input: {
       }
     }
     data.passwordHash = hashStaffPassword(newPassword);
+    // Revoke any existing desktop sessions for this worker.
+    data.tokenVersion = { increment: 1 };
   } else if (resetting) {
     return { ok: false, error: "Enter a new password." };
   }

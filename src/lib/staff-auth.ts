@@ -21,10 +21,20 @@ export function verifyStaffPassword(password: string, stored: string) {
   return candidate.length === expected.length && timingSafeEqual(candidate, expected);
 }
 
-export type StaffSession = { id: string; username: string; name: string };
+export type StaffSession = {
+  id: string;
+  username: string;
+  name: string;
+  tokenVersion: number;
+};
 
 export async function signStaffToken(staff: StaffSession) {
-  return new SignJWT({ role: "staff", username: staff.username, name: staff.name })
+  return new SignJWT({
+    role: "staff",
+    username: staff.username,
+    name: staff.name,
+    version: staff.tokenVersion,
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(JWT_ISSUER)
     .setAudience("staff-session")
@@ -45,6 +55,7 @@ export async function verifyStaffToken(token: string): Promise<StaffSession | nu
       id: payload.sub,
       username: String(payload.username ?? ""),
       name: String(payload.name ?? ""),
+      tokenVersion: typeof payload.version === "number" ? payload.version : 0,
     };
   } catch {
     return null;

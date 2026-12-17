@@ -90,6 +90,7 @@ model Order {
   @@index([channel])
   @@index([staffId])
   @@index([createdAt])
+  @@index([updatedAt])
 }
 
 /// Product manager accounts created by the owner for desktop app sign-in.
@@ -99,10 +100,21 @@ model StaffUser {
   username     String    @unique
   passwordHash String
   active       Boolean   @default(true)
+  /// Bumped when the password changes so existing staff JWTs stop working.
+  tokenVersion Int       @default(0)
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
   lastLoginAt  DateTime?
   lastSeenAt   DateTime?
+}
+
+/// Escalating login lockout (owner + staff): 6 tries → 1 min lock, later
+/// a single wrong attempt locks for 30 minutes. Cleared on successful login.
+model LoginGuard {
+  key         String    @id
+  failures    Int       @default(0)
+  lockCount   Int       @default(0)
+  lockedUntil DateTime?
 }
 
 model OrderItem {
