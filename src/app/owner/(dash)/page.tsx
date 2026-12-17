@@ -125,7 +125,7 @@ export default async function OwnerDashboardPage({
         />
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
         <div className="rounded-2xl border border-line bg-white/70 p-4 sm:p-5 lg:col-span-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
@@ -170,8 +170,8 @@ export default async function OwnerDashboardPage({
           </div>
         </div>
 
-        <div className="rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
-          <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
+        <div className="flex max-h-[20rem] flex-col rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
+          <h2 className="shrink-0 text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
             Payment methods
           </h2>
           {stats.payments.length === 0 ? (
@@ -180,7 +180,7 @@ export default async function OwnerDashboardPage({
               much was paid by cash, card and online transfer.
             </p>
           ) : (
-            <ul className="list-scroll mt-3 max-h-[5.5rem] space-y-2.5 overflow-y-auto pr-1">
+            <ul className="list-scroll mt-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
               {stats.payments.map((payment) => (
                 <li key={payment.method} className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-2">
@@ -199,9 +199,9 @@ export default async function OwnerDashboardPage({
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 lg:grid-cols-3">
-        <div className="overflow-hidden rounded-2xl border border-line bg-white/70 lg:col-span-2">
-          <div className="flex items-center justify-between border-b border-line px-4 py-3.5 sm:px-5">
+      <div className="mt-4 grid items-start gap-4 lg:grid-cols-3">
+        <div className="flex max-h-[24rem] flex-col overflow-hidden rounded-2xl border border-line bg-white/70 lg:col-span-2">
+          <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3.5 sm:px-5">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
               Recent orders
             </h2>
@@ -217,7 +217,7 @@ export default async function OwnerDashboardPage({
               No orders yet. They appear here the moment a customer checks out.
             </p>
           ) : (
-            <ul className="list-scroll divide-y divide-line max-h-[16.5rem] overflow-y-auto">
+            <ul className="list-scroll min-h-0 flex-1 divide-y divide-line overflow-y-auto">
               {stats.recentOrders.map((order) => (
                 <li key={order.id}>
                   <Link
@@ -251,8 +251,8 @@ export default async function OwnerDashboardPage({
           )}
         </div>
 
-        <div className="overflow-hidden rounded-2xl border border-line bg-white/70">
-          <div className="flex items-center justify-between border-b border-line px-4 py-3.5 sm:px-5">
+        <div className="flex max-h-[24rem] flex-col overflow-hidden rounded-2xl border border-line bg-white/70">
+          <div className="flex shrink-0 items-center justify-between border-b border-line px-4 py-3.5 sm:px-5">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
               Worker activity
             </h2>
@@ -269,7 +269,7 @@ export default async function OwnerDashboardPage({
               here with who did them.
             </p>
           ) : (
-            <ul className="list-scroll divide-y divide-line max-h-[11.5rem] overflow-y-auto">
+            <ul className="list-scroll min-h-0 flex-1 divide-y divide-line overflow-y-auto">
               {stats.activities.map((activity) => (
                 <li key={activity.id} className="flex gap-2.5 px-4 py-3">
                   <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-shell text-[0.55rem] font-semibold text-forest uppercase">
@@ -288,9 +288,9 @@ export default async function OwnerDashboardPage({
         </div>
       </div>
 
-      <div className="mt-4 grid gap-4 md:grid-cols-2">
-        <div className="rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
-          <div className="flex items-center justify-between">
+      <div className="mt-4 grid items-start gap-4 md:grid-cols-2">
+        <div className="flex max-h-[20rem] flex-col rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
+          <div className="flex shrink-0 items-center justify-between">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
               Top products · {stats.range.label}
             </h2>
@@ -303,7 +303,7 @@ export default async function OwnerDashboardPage({
               No sales in this range. Once orders arrive they are ranked here by revenue.
             </p>
           ) : (
-            <ul className="list-scroll mt-3 max-h-[8.5rem] space-y-2.5 overflow-y-auto pr-1">
+            <ul className="list-scroll mt-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
               {stats.topProducts.map((product, index) => (
                 <li key={product.slug} className="flex items-start gap-2.5">
                   <span className="mt-0.5 font-display text-sm text-clay">{index + 1}</span>
@@ -319,8 +319,8 @@ export default async function OwnerDashboardPage({
           )}
         </div>
 
-        <div className="rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
-          <div className="flex items-center justify-between">
+        <div className="flex max-h-[20rem] flex-col rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
+          <div className="flex shrink-0 items-center justify-between">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
               Low stock
             </h2>
@@ -334,7 +334,7 @@ export default async function OwnerDashboardPage({
               reach 5 or fewer.
             </p>
           ) : (
-            <ul className="list-scroll mt-3 max-h-[5.5rem] space-y-2.5 overflow-y-auto pr-1">
+            <ul className="list-scroll mt-3 min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-1">
               {stats.lowStock.map((product) => (
                 <li key={product.slug} className="flex items-center justify-between gap-2">
                   <span className="truncate text-[0.8rem] text-ink">{product.name}</span>

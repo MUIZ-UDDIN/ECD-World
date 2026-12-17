@@ -125,6 +125,15 @@ model Setting {
   value String
 }
 
+/// Persistent rate-limit buckets (work across serverless instances).
+model RateLimit {
+  key     String   @id
+  count   Int      @default(0)
+  resetAt DateTime
+
+  @@index([resetAt])
+}
+
 /// Product photos uploaded from the desktop app, served by /api/images/[id].
 model UploadedImage {
   id        String   @id @default(cuid())

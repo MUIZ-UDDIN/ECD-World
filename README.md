@@ -46,7 +46,7 @@ Generate a key: `node -e "console.log(require('crypto').randomBytes(24).toString
 
 ## Desktop app — ECD World Manager (Product Manager)
 
-Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.2.1.exe` (Windows x64, ~118 MB)
+Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.2.2.exe` (Windows x64, ~118 MB)
 
 The desktop app is **Product Manager only**. Everything the owner needs (dashboard, orders, profit,
 payments, stock overview, worker activity, CSV exports) lives on the online dashboard at `/owner`.
@@ -123,7 +123,7 @@ The owner can check the shop from any phone or browser — no install needed:
   price, full wrapping SKU/slug, last updated, collections, description spanning the full width once
   duplicates are collapsed, and a "View on website" link). Opening the popup locks background scroll;
   Esc/backdrop closes and restores it.
-- **Team (`/owner/team`):** create desktop accounts (name + unique username + password min 6 chars).
+- **Team (`/owner/team`):** create desktop accounts (name + unique username + password min 8 chars).
   Each member card has **Edit** (change name/username; change password with the current password, or
   click **Reset password** inside the edit popup to set a new password twice without the current one),
   Pause/Activate, Delete (brand confirm dialog) and **View activity**. Cards show live **Online /
@@ -142,10 +142,11 @@ The owner can check the shop from any phone or browser — no install needed:
   page marks everything read (read/unread toggles and bulk actions stay on the Activity page).
   Dashboard insight cards are not repeated on Activity anymore.
 - **Cursor pointer** on buttons/selects across the dashboard (base CSS rule) including the bell.
-- **Overview cards stay fixed height:** Payment methods, Recent orders, Worker activity, Top products
-  and Low stock each show ~3 rows; anything extra scrolls inside the card with a thin scrollbar
-  (`.list-scroll`), so one busy list never stretches the dashboard. "All orders" / "All" links open the
-  full lists.
+- **Overview cards fill their content:** list cards are flex columns (`items-start` grid) capped at
+  24rem (Recent orders + Worker activity) / 20rem (Payment methods, Top products, Low stock). Lists use
+  `flex-1 min-h-0` + thin inner scroll so they fill the card to the bottom divider and only scroll when
+  content overflows — no 3-item cap and no dead space at the end of shorter cards. "All orders" / "All"
+  links open the full lists.
 - **Floating pill navigation** with 5 tabs (Overview / Orders / Stock / Team / Activity) — stacked
   icons+labels on mobile, pills on desktop (`sm:max-w-none` so all five tabs stay inside the pill).
 - **Pagination everywhere:** shared `OwnerPager` (same style as Stock) with **Prev / page numbers /
@@ -162,8 +163,9 @@ The owner can check the shop from any phone or browser — no install needed:
   typing) and soft-refreshes when orders, stock, payments or activity change, including the bell badge
   and its recent-activity list.
 
-**Worker attribution:** the product manager types their name when signing in on the desktop app. Every sync
-sends it along (`worker` in the payload); the server diffs the product and writes an `ActivityLog` row such as
+**Worker attribution:** every desktop request presents the signed-in staff member's JWT
+(`X-Staff-Token`). The server derives the worker name and `staffId` from that verified account
+(ignoring any worker/staffId fields in the body) and writes an `ActivityLog` row such as
 `Rashid — Updated "Pink Tower" — stock 20 → 18`.
 
 ### Build the installer
@@ -182,20 +184,66 @@ The installer is **not code-signed** (no certificate), so Windows SmartScreen sh
 
 ### Sync API (on the website)
 
-All endpoints require `Authorization: Bearer <SYNC_KEY>`.
+Sync endpoints require **both** `Authorization: Bearer <SYNC_KEY>` and
+`X-Staff-Token: <staff JWT from /api/staff/login>` for an active StaffUser. The static key alone
+returns 401. Identity (`worker` / `staffId`) always comes from the verified staff token — body
+values are ignored — and payment methods can only be changed by the owner on the dashboard.
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/sync` | Connectivity test → `{ ok, counts }` |
 | `GET /api/sync/ping` | Realtime change detector → `{ revision, serverTime }` |
-| `POST /api/sync` | Body `{ since, worker, staffId, products[], deletedSlugs[], orderUpdates[{ id, status, paymentMethod }], shopSales[{ clientId, items[{ slug, quantity, unitPrice }], paymentMethod, customerName?, phone?, notes? }] }` → applies shop sales (validates stock, creates `channel: "shop"` orders with `clientRef` + `staffId`, decrements stock, activity with `staffId`), products, deletions, order updates; returns `{ serverTime, revision, saleResults, products, categories, orders (with channel + clientRef), settings }` |
-| `POST /api/sync/upload` | multipart `file` → resized WebP stored in Postgres → `{ url }` |
-| `GET /api/images/[id]` | Serves an uploaded product photo |
-| `POST /api/staff/login` | Body `{ username, password }` → verifies `StaffUser` (scrypt), rate-limited, sets `lastLoginAt`/`lastSeenAt`, returns `{ ok, token, staff }` |
+| `POST /api/sync` | Body `{ since, products[], deletedSlugs[], orderUpdates[{ id, status }], shopSales[{ clientId, items[{ slug, quantity, unitPrice }], paymentMethod, customerName?, phone?, notes? }] }` → applies shop sales (validates stock, creates `channel: "shop"` orders with `clientRef` + verified `staffId`, decrements stock, activity with verified `staffId`), products, deletions, status-only order updates; returns `{ serverTime, revision, saleResults, products, categories, orders (with channel + clientRef), settings }`. **`settings` is whitelisted to public storefront keys only** (announcement, freeDeliveryThreshold, email, phone, whatsappNumber) — never `owner:*`. |
+| `POST /api/sync/upload` | multipart `file` (JPEG/PNG/WebP/AVIF/GIF only, ≤12 MB, 25 MP pixel cap) → sharp re-encodes to WebP → `{ url }`; errors are generic |
+| `GET /api/images/[id]` | Serves an uploaded product photo (cuid-checked, safe MIME, nosniff, immutable cache) |
+| `POST /api/staff/login` | Body `{ username, password }` → verifies `StaffUser` (scrypt; unknown usernames still pay scrypt time), DB rate-limited (10 failures / 15 min), sets `lastLoginAt`/`lastSeenAt`, returns `{ ok, token, staff }` with `Cache-Control: no-store` |
 | `POST /api/staff/heartbeat` | Bearer staff token → updates `lastSeenAt`; 401 if account disabled/deleted (desktop force signs out) |
 | `POST /api/staff/logout` | Bearer staff token → clears `lastSeenAt` (offline immediately) |
+| `GET /api/health` | Minimal liveness → `{ ok: true }` only (no counts, errors or infrastructure details) |
 
 Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, used by the open dashboard to auto-refresh.
+
+### Security hardening (audit — 2026-12-17)
+
+- **Data leak fixed:** the sync snapshot used to return every `Setting` row including the owner's
+  scrypt credential hash and email; now only the 5 public storefront keys are ever returned.
+- **Static key alone is useless:** `/api/sync` (GET/POST), `/api/sync/ping`, `/api/sync/upload` all
+  require a valid active staff JWT (`X-Staff-Token`) in addition to `SYNC_KEY`; identity is derived
+  from the token, spoofed `worker`/`staffId` ignored, and desktop order updates cannot touch payment
+  methods. Desktop v2.2.2 sends the token (kept in Electron main memory only, never in the renderer or
+  storage); launch sync happens only after login.
+- **Persistent DB rate limits (`RateLimit` table, hashed keys, works across serverless instances):**
+  owner login 6 failures / 15 min, staff login 10 failures / 15 min, public order API 10 requests /
+  10 min. Owner login lockout verified live (even correct password blocked while locked).
+- **Sessions:** HS256 JWTs via `jose` with issuer + audience + distinct key derivation per context
+  (`:owner-session` / `:staff-session`); secret must be configured (`OWNER_SESSION_SECRET` or
+  `SYNC_KEY`, ≥16 chars) — no hard-coded fallback. Owner cookie is `HttpOnly`, `Secure` (production),
+  `SameSite=Lax`, path `/`, 30 days. Staff tokens expire in 14 days; heartbeat rejects disabled users.
+- **Password & login hygiene:** staff passwords min 8 chars (scrypt); unknown-username logins spend the
+  same scrypt work as wrong passwords; auth endpoints are `Cache-Control: no-store`.
+- **Input validation:** payment method whitelists on public orders + owner order update (invalid values
+  dropped); order reference collision retried on unique conflict; uploads restricted to raster MIME
+  types with pixel cap and WebP re-encode (SVG rejected, no raw error internals); image route serves
+  whitelisted MIME with `nosniff`.
+- **Headers (`next.config.ts`):** CSP (production), `X-Frame-Options: DENY`,
+  `X-Content-Type-Options: nosniff`, `Referrer-Policy`, `Permissions-Policy`, `COOP`, HSTS,
+  `poweredByHeader: false`, plus `X-Robots-Tag: noindex` on `/owner/*`, `/api/owner/*`,
+  `/api/staff/*`, `/api/sync/*`.
+- **Electron hardening:** `contextIsolation`, `sandbox`, no `nodeIntegration`, renderer CSP meta,
+  `will-navigate` allowlist (external links open in system browser), all permission requests denied;
+  preload exposes no token, localStorage/sessionStorage empty (the only same-origin storage is the
+  storefront cart/wishlist).
+- **Verified live:** static-key-only sync GET/POST/ping/upload → 401; forged staff token → 401;
+  snapshot contains no owner keys; spoofed worker/staffId ignored & payment unchanged; SVG upload 415;
+  PNG re-encoded WebP with nosniff; XSS probe rendered as text (no script/img exec); logout → owner
+  APIs 401; cookie flags HttpOnly/Secure/Lax; headers present; owner limiter locks; staff limiter
+  blocks at 10; orders limiter blocks at 10; desktop v2.2.2 synced + recorded a shop sale tied to the
+  verified staff account.
+- **Dependency audit:** desktop `npm audit --omit=dev` → 0 vulnerabilities; website runtime packages
+  clean. `npm audit` reports 4 high advisories in Prisma CLI/config build tooling (`deepmerge-ts`,
+  `effect`) — not reachable from runtime routes or untrusted input; fixing requires the Prisma 7 major
+  upgrade (tracked). CSP keeps `'unsafe-inline'` for scripts/styles required by Next.js inline
+  bootstrap/styles. **Install desktop v2.2.2 — older builds can no longer sync.**
 
 ## Ordering rules
 
@@ -295,6 +343,15 @@ desktop/
   rows (mobile branded dropdown + desktop pills) and Export CSV carries `filter=`; checkboxes + bulk Mark
   unread + Delete selected + Delete all + single delete with brand confirm dialog; stock banner opens detail
   popup on mobile/desktop (z-index 60 above nav), Esc closes. Test data cleaned afterwards.
+- Security audit v8 (local e2e): static-key-only sync POST/ping/GET/upload all 401; forged staff token
+  401; snapshot settings only 5 public keys (no owner credential/email); spoofed worker/staffId ignored
+  (verified staff identity in ActivityLog, payment change rejected, status updated); SVG upload 415,
+  PNG → WebP with nosniff; XSS probe inert; owner cookie HttpOnly/Secure/Lax and not JS-visible; CSP
+  + XFO/nosniff/Referrer/Permissions/COOP/HSTS/X-Robots headers present; health `{ok:true}`; owner
+  login locks after 6 failures (DB RateLimit); staff login limiter blocks at 10; orders limiter blocks
+  at 10; logout → owner APIs 401; desktop v2.2.2 staff-token sync + shop sale tied to verified staff,
+  renderer exposes no token, storage empty. Dashboard flex layout verified: cards fill to content
+  (gap 21px padding) or cap 384px with list 335px scrollable; `/owner?range=7d` works.
 - Dashboard polish v7 (local e2e, seeded 12 orders / 25 activity / 6 low-stock): all 5 dashboard lists
   fixed height with inner scroll (~3 rows visible, mobile + desktop); bell shows tick only on unread
   (3 ticks → one click → 2 ticks + badge 2, zero "Mark as unread" buttons); shared OwnerPager shows

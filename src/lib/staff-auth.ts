@@ -2,10 +2,10 @@ import "server-only";
 
 import { randomBytes, scryptSync, timingSafeEqual } from "node:crypto";
 import { SignJWT, jwtVerify } from "jose";
+import { JWT_ISSUER, sessionSecret } from "@/lib/session-secret";
 
 function secret() {
-  const base = process.env.OWNER_SESSION_SECRET || process.env.SYNC_KEY || "ecd-owner-dev-secret";
-  return new TextEncoder().encode(`${base}:staff-session`);
+  return sessionSecret("staff-session");
 }
 
 export function hashStaffPassword(password: string) {
@@ -26,6 +26,8 @@ export type StaffSession = { id: string; username: string; name: string };
 export async function signStaffToken(staff: StaffSession) {
   return new SignJWT({ role: "staff", username: staff.username, name: staff.name })
     .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(JWT_ISSUER)
+    .setAudience("staff-session")
     .setSubject(staff.id)
     .setIssuedAt()
     .setExpirationTime("14d")
@@ -34,7 +36,10 @@ export async function signStaffToken(staff: StaffSession) {
 
 export async function verifyStaffToken(token: string): Promise<StaffSession | null> {
   try {
-    const { payload } = await jwtVerify(token, secret());
+    const { payload } = await jwtVerify(token, secret(), {
+      issuer: JWT_ISSUER,
+      audience: "staff-session",
+    });
     if (payload.role !== "staff" || typeof payload.sub !== "string") return null;
     return {
       id: payload.sub,

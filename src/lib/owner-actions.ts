@@ -11,7 +11,13 @@ import {
   requireOwner,
   verifyOwnerCredentials,
 } from "@/lib/owner-auth";
-import { checkRateLimit, clearRateLimit, clientIp, recordFailure } from "@/lib/rate-limit";
+import { clientIp } from "@/lib/rate-limit";
+import {
+  dbCheckRateLimit,
+  dbClearRateLimit,
+  dbRecordFailure,
+  limitKey,
+} from "@/lib/rate-limit-db";
 
 export type OwnerLoginState = { error?: string } | null;
 
@@ -28,18 +34,18 @@ export async function ownerLoginAction(
   if (!email || !password) return { error: "Enter your email and password." };
 
   const ip = clientIp(await headers());
-  const key = `owner-login:${ip}:${email.toLowerCase()}`;
-  const limit = checkRateLimit(key, 6);
+  const key = limitKey(`owner-login:${ip}:${email.toLowerCase()}`);
+  const limit = await dbCheckRateLimit(key, 6);
   if (!limit.ok) {
     return { error: `Too many attempts. Try again in ${Math.ceil(limit.retryAfter / 60)} minutes.` };
   }
 
   if (!(await verifyOwnerCredentials(email, password))) {
-    recordFailure(key, 15 * 60 * 1000);
+    await dbRecordFailure(key, 15 * 60 * 1000);
     return { error: "Those details don't match the owner account." };
   }
 
-  clearRateLimit(key);
+  await dbClearRateLimit(key);
   await createOwnerSession();
   redirect("/owner");
 }
@@ -86,6 +92,7 @@ export async function ownerLogoutAction() {
 }
 
 const ORDER_STATUSES = ["new", "confirmed", "packed", "shipped", "delivered", "cancelled"];
+const PAYMENT_METHODS = ["Cash", "Card", "Online transfer", "Cash on delivery"];
 
 export async function ownerUpdateOrderAction(formData: FormData) {
   await requireOwner();
@@ -105,7 +112,7 @@ export async function ownerUpdateOrderAction(formData: FormData) {
     data.status = status;
     notes.push(`status ${existing.status} → ${status}`);
   }
-  if (paymentMethod && paymentMethod !== existing.paymentMethod) {
+  if (paymentMethod && PAYMENT_METHODS.includes(paymentMethod) && paymentMethod !== existing.paymentMethod) {
     data.paymentMethod = paymentMethod;
     notes.push(`payment ${existing.paymentMethod} → ${paymentMethod}`);
   }

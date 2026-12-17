@@ -2,13 +2,22 @@ import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { nextOrderReference } from "@/lib/order-ref";
-import { syncAuthorised } from "@/lib/sync-auth";
+import { syncAuthorised, syncStaff } from "@/lib/sync-auth";
 import { getSyncRevision } from "@/lib/sync-revision";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
 const ORDER_STATUSES = ["new", "confirmed", "packed", "shipped", "delivered", "cancelled"];
+/** Only storefront-facing settings are ever sent to the desktop app. */
+const PUBLIC_SETTING_KEYS = new Set([
+  "announcement",
+  "freeDeliveryThreshold",
+  "email",
+  "phone",
+  "whatsappNumber",
+]);
+const NO_STORE = { "Cache-Control": "no-store" };
 
 function toIntOrNull(value: unknown) {
   if (value === null || value === undefined || value === "") return null;
@@ -193,25 +202,39 @@ async function snapshot(since: Date, capturedAt: Date, includeOrderIds: string[]
         unitPrice: item.unitPrice,
       })),
     })),
-    settings: Object.fromEntries(settings.map((row) => [row.key, row.value])),
+    settings: Object.fromEntries(
+      settings
+        .filter((row) => PUBLIC_SETTING_KEYS.has(row.key))
+        .map((row) => [row.key, row.value]),
+    ),
   };
 }
 
 /** Connectivity check for the desktop app's "Test connection" button. */
 export async function GET(request: Request) {
   if (!syncAuthorised(request)) {
-    return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
+    return NextResponse.json({ error: "Unauthorised" }, { status: 401, headers: NO_STORE });
+  }
+  const staff = await syncStaff(request);
+  if (!staff) {
+    return NextResponse.json(
+      { error: "Staff sign-in required." },
+      { status: 401, headers: NO_STORE },
+    );
   }
   const [products, orders, categories] = await Promise.all([
     prisma.product.count(),
     prisma.order.count(),
     prisma.category.count(),
   ]);
-  return NextResponse.json({
-    ok: true,
-    serverTime: new Date().toISOString(),
-    counts: { products, orders, categories },
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      serverTime: new Date().toISOString(),
+      counts: { products, orders, categories },
+    },
+    { headers: NO_STORE },
+  );
 }
 
 /**
@@ -220,13 +243,18 @@ export async function GET(request: Request) {
  */
 export async function POST(request: Request) {
   if (!syncAuthorised(request)) {
-    return NextResponse.json({ error: "Unauthorised" }, { status: 401 });
+    return NextResponse.json({ error: "Unauthorised" }, { status: 401, headers: NO_STORE });
+  }
+  const staff = await syncStaff(request);
+  if (!staff) {
+    return NextResponse.json(
+      { error: "Staff sign-in required." },
+      { status: 401, headers: NO_STORE },
+    );
   }
 
   let body: {
     since?: string;
-    worker?: string;
-    staffId?: string;
     products?: ProductInput[];
     deletedSlugs?: string[];
     orderStatuses?: { id: string; status: string }[];
@@ -239,8 +267,9 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  const worker = String(body.worker ?? "").trim().slice(0, 60) || "Product manager";
-  const staffId = String(body.staffId ?? "").trim().slice(0, 60) || null;
+  // Identity always comes from the verified staff session, never from the payload.
+  const worker = staff.name.slice(0, 60);
+  const staffId = staff.id;
   const products = Array.isArray(body.products) ? body.products : [];
   const deletedSlugs = Array.isArray(body.deletedSlugs) ? body.deletedSlugs : [];
   const updates: OrderUpdate[] = [
@@ -499,11 +528,7 @@ export async function POST(request: Request) {
       data.status = update.status;
       notes.push(`status ${existing.status} → ${update.status}`);
     }
-    const payment = update.paymentMethod ? String(update.paymentMethod).slice(0, 60) : "";
-    if (payment && payment !== existing.paymentMethod) {
-      data.paymentMethod = payment;
-      notes.push(`payment ${existing.paymentMethod} → ${payment}`);
-    }
+    // Payment methods can only be changed by the owner (dashboard), never by the desktop app.
 
     if (Object.keys(data).length > 0) {
       await prisma.order.update({ where: { id }, data });
@@ -542,5 +567,5 @@ export async function POST(request: Request) {
     .map((result) => result.orderId)
     .filter((id): id is string => Boolean(id));
   const data = await snapshot(validSince, capturedAt, createdOrderIds);
-  return NextResponse.json({ ...data, revision, saleResults });
+  return NextResponse.json({ ...data, revision, saleResults }, { headers: NO_STORE });
 }

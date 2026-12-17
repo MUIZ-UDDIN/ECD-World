@@ -1,10 +1,14 @@
 import { NextResponse } from "next/server";
+import { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { nextOrderReference } from "@/lib/order-ref";
-import { clientIp, checkRateLimit, recordFailure } from "@/lib/rate-limit";
+import { clientIp } from "@/lib/rate-limit";
+import { dbConsumeRateLimit, limitKey } from "@/lib/rate-limit-db";
 
 export const runtime = "nodejs";
+
+const PAYMENT_METHODS = ["Cash", "Card", "Online transfer", "Cash on delivery"];
 
 const schema = z.object({
   customerName: z.string().trim().min(2).max(120),
@@ -26,15 +30,13 @@ const schema = z.object({
 
 export async function POST(request: Request) {
   const ip = clientIp(request.headers);
-  const limitKey = `order:${ip}`;
-  const check = checkRateLimit(limitKey, 10);
-  if (!check.ok) {
+  const limit = await dbConsumeRateLimit(limitKey(`order:${ip}`), 10, 10 * 60 * 1000);
+  if (!limit.ok) {
     return NextResponse.json(
       { error: "Too many orders from this address. Please try again shortly." },
-      { status: 429, headers: { "Retry-After": String(check.retryAfter) } },
+      { status: 429, headers: { "Retry-After": String(limit.retryAfter) } },
     );
   }
-  recordFailure(limitKey, 10 * 60 * 1000);
 
   let payload: unknown;
   try {
@@ -52,6 +54,9 @@ export async function POST(request: Request) {
   }
 
   const { items, ...customer } = parsed.data;
+  const paymentMethod = PAYMENT_METHODS.includes(customer.paymentMethod)
+    ? customer.paymentMethod
+    : "Cash on delivery";
 
   const products = await prisma.product.findMany({
     where: { slug: { in: items.map((item) => item.slug) } },
@@ -100,25 +105,39 @@ export async function POST(request: Request) {
   );
   const quoteCount = lines.filter((line) => line.unitPrice === null).length;
 
-  const reference = await nextOrderReference();
-
-  const order = await prisma.order.create({
-    data: {
-      reference,
-      channel: "website",
-      customerName: customer.customerName,
-      phone: customer.phone,
-      city: customer.city,
-      address: customer.address,
-      notes: customer.notes || null,
-      paymentMethod: customer.paymentMethod,
-      subtotal,
-      quoteCount,
-      status: "new",
-      items: { create: lines },
-    },
-    select: { id: true, reference: true, subtotal: true, quoteCount: true },
-  });
+  let order: { id: string; reference: string; subtotal: number; quoteCount: number } | null = null;
+  for (let attempt = 0; attempt < 4 && !order; attempt += 1) {
+    const reference = await nextOrderReference();
+    try {
+      order = await prisma.order.create({
+        data: {
+          reference,
+          channel: "website",
+          customerName: customer.customerName,
+          phone: customer.phone,
+          city: customer.city,
+          address: customer.address,
+          notes: customer.notes || null,
+          paymentMethod,
+          subtotal,
+          quoteCount,
+          status: "new",
+          items: { create: lines },
+        },
+        select: { id: true, reference: true, subtotal: true, quoteCount: true },
+      });
+    } catch (error) {
+      const clash =
+        error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002";
+      if (!clash || attempt === 3) throw error;
+    }
+  }
+  if (!order) {
+    return NextResponse.json(
+      { error: "Could not create the order. Please try again." },
+      { status: 503 },
+    );
+  }
 
   // Decrement tracked stock so the desktop app pulls the new level.
   for (const line of lines) {
@@ -140,7 +159,7 @@ export async function POST(request: Request) {
         entityId: order.id,
         summary: `New order ${order.reference} · ${customer.customerName} · ${
           order.subtotal > 0 ? `₨ ${order.subtotal.toLocaleString("en-PK")}` : "quote"
-        } · ${customer.paymentMethod}`,
+        } · ${paymentMethod}`,
       },
     })
     .catch(() => null);

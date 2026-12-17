@@ -1,4 +1,4 @@
-"use server";
+﻿"use server";
 
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/db";
@@ -25,10 +25,10 @@ export async function ownerCreateStaffAction(input: {
   if (!validUsername(username)) {
     return {
       ok: false,
-      error: "Username must be 3–24 characters using letters, numbers, dots, dashes or underscores.",
+      error: "Username must be 3â€“24 characters using letters, numbers, dots, dashes or underscores.",
     };
   }
-  if (password.length < 6) return { ok: false, error: "Password must be at least 6 characters." };
+  if (password.length < 8) return { ok: false, error: "Password must be at least 8 characters." };
 
   const existing = await prisma.staffUser.findUnique({ where: { username } });
   if (existing) return { ok: false, error: "That username is already taken." };
@@ -63,7 +63,7 @@ export async function ownerUpdateStaffAction(input: {
   if (!validUsername(username)) {
     return {
       ok: false,
-      error: "Username must be 3–24 characters using letters, numbers, dots, dashes or underscores.",
+      error: "Username must be 3â€“24 characters using letters, numbers, dots, dashes or underscores.",
     };
   }
 
@@ -80,8 +80,8 @@ export async function ownerUpdateStaffAction(input: {
   const resetting = Boolean(input?.resetPassword);
 
   if (newPassword) {
-    if (newPassword.length < 6) {
-      return { ok: false, error: "Password must be at least 6 characters." };
+    if (newPassword.length < 8) {
+      return { ok: false, error: "Password must be at least 8 characters." };
     }
     if (!resetting) {
       const currentPassword = String(input?.currentPassword ?? "");
@@ -124,7 +124,7 @@ export async function ownerSetStaffActiveAction(
 
 /**
  * Removes only the login account. Shop sales, website orders and activity
- * history are never deleted — they stay visible on the owner dashboard.
+ * history are never deleted â€” they stay visible on the owner dashboard.
  */
 export async function ownerDeleteStaffAction(staffId: string): Promise<StaffActionResult> {
   await requireOwner();
@@ -134,3 +134,4 @@ export async function ownerDeleteStaffAction(staffId: string): Promise<StaffActi
   revalidatePath("/owner", "layout");
   return { ok: true };
 }
+

@@ -19,7 +19,7 @@ import {
   setProductStock,
   setSetting,
 } from "./db";
-import { checkForChanges, runSync, uploadImage } from "./sync";
+import { checkForChanges, runSync, setStaffToken, uploadImage } from "./sync";
 import { staffHeartbeat, staffLogin, staffLogout } from "./staff";
 import type {
   OrderStatus,
@@ -180,6 +180,7 @@ function forceSignOut(reason: string) {
   stopWatcher();
   currentStaff = null;
   staffToken = "";
+  setStaffToken("");
   if (token) void staffLogout(token);
   notify("auth:signed-out", { reason });
 }
@@ -229,10 +230,26 @@ function createWindow() {
   mainWindow.on("focus", () => pokeWatcher(200));
   mainWindow.on("show", () => pokeWatcher(200));
 
+  // Keep the app window on local content only; external links open in the system browser.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    void shell.openExternal(url);
+    if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
     return { action: "deny" };
   });
+  mainWindow.webContents.on("will-navigate", (event, url) => {
+    const devUrl = process.env.ELECTRON_RENDERER_URL;
+    const allowed =
+      isDev && devUrl
+        ? url.startsWith(devUrl)
+        : url.startsWith("file://");
+    if (!allowed) {
+      event.preventDefault();
+      if (/^https?:\/\//i.test(url)) void shell.openExternal(url);
+    }
+  });
+  mainWindow.webContents.session.setPermissionRequestHandler((_wc, _permission, callback) => {
+    callback(false);
+  });
+  mainWindow.webContents.session.setPermissionCheckHandler(() => false);
 
   if (isDev && process.env.ELECTRON_RENDERER_URL) {
     void mainWindow.loadURL(process.env.ELECTRON_RENDERER_URL);
@@ -268,6 +285,7 @@ function registerIpc() {
     if (!result.ok) return { ok: false, error: result.error };
     currentStaff = result.session.staff;
     staffToken = result.session.token;
+    setStaffToken(staffToken);
     setSetting("workerName", currentStaff.name);
     startHeartbeat();
     scheduleAutoSync(300);
@@ -280,6 +298,7 @@ function registerIpc() {
     stopWatcher();
     currentStaff = null;
     staffToken = "";
+    setStaffToken("");
     if (token) void staffLogout(token);
   });
 
@@ -376,10 +395,7 @@ if (!gotLock) {
     createWindow();
     scheduleAutoSync();
 
-    // give the renderer a moment, then pull once on launch
-    setTimeout(() => {
-      if (getSettings().syncKey) void performSync();
-    }, 2000);
+    // Sync only runs after a staff member signs in (the sync API requires a staff session).
 
     app.on("activate", () => {
       if (BrowserWindow.getAllWindows().length === 0) createWindow();

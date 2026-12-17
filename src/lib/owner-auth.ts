@@ -9,9 +9,10 @@ import { prisma } from "@/lib/db";
 export const OWNER_COOKIE = "ecd_owner";
 const SESSION_DAYS = 30;
 
+import { JWT_ISSUER, sessionSecret } from "@/lib/session-secret";
+
 function secret() {
-  const base = process.env.OWNER_SESSION_SECRET || process.env.SYNC_KEY || "ecd-owner-dev-secret";
-  return new TextEncoder().encode(`${base}:owner-session`);
+  return sessionSecret("owner-session");
 }
 
 export function hashOwnerPassword(password: string) {
@@ -63,6 +64,8 @@ export async function verifyOwnerCredentials(email: string, password: string) {
 export async function createOwnerSession() {
   const token = await new SignJWT({ role: "owner" })
     .setProtectedHeader({ alg: "HS256" })
+    .setIssuer(JWT_ISSUER)
+    .setAudience("owner-session")
     .setIssuedAt()
     .setExpirationTime(`${SESSION_DAYS}d`)
     .sign(secret());
@@ -86,8 +89,11 @@ export async function isOwner() {
   const token = (await cookies()).get(OWNER_COOKIE)?.value;
   if (!token) return false;
   try {
-    await jwtVerify(token, secret());
-    return true;
+    const { payload } = await jwtVerify(token, secret(), {
+      issuer: JWT_ISSUER,
+      audience: "owner-session",
+    });
+    return payload.role === "owner";
   } catch {
     return false;
   }

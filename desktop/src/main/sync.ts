@@ -12,6 +12,21 @@ import {
 } from "./db";
 import type { LocalProduct, SyncResult } from "../shared/types";
 
+let activeStaffToken = "";
+
+/** Main process keeps the staff JWT in memory; sync requests present it via X-Staff-Token. */
+export function setStaffToken(token: string) {
+  activeStaffToken = token;
+}
+
+function syncHeaders(extra: Record<string, string> = {}) {
+  return {
+    Authorization: `Bearer ${getSettings().syncKey}`,
+    ...(activeStaffToken ? { "X-Staff-Token": activeStaffToken } : {}),
+    ...extra,
+  };
+}
+
 function toServerProduct(product: LocalProduct) {
   return {
     slug: product.slug,
@@ -46,7 +61,7 @@ export async function checkForChanges(): Promise<{ changed: boolean }> {
   const stored = getSetting("lastRevision") ?? "";
   try {
     const response = await fetch(`${settings.serverUrl.replace(/\/+$/, "")}/api/sync/ping`, {
-      headers: { Authorization: `Bearer ${settings.syncKey}` },
+      headers: syncHeaders(),
       signal: AbortSignal.timeout(12000),
       cache: "no-store",
     });
@@ -65,6 +80,9 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
 
   if (!settings.syncKey) {
     return { ok: false, error: "Sync key missing — reinstall the app.", pushed: 0, at };
+  }
+  if (!activeStaffToken) {
+    return { ok: false, error: "Sign in to sync.", pushed: 0, at };
   }
 
   const dirty = dirtyProducts();
@@ -101,10 +119,7 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
   try {
     const response = await fetch(`${settings.serverUrl.replace(/\/+$/, "")}/api/sync`, {
       method: "POST",
-      headers: {
-        Authorization: `Bearer ${settings.syncKey}`,
-        "Content-Type": "application/json",
-      },
+      headers: syncHeaders({ "Content-Type": "application/json" }),
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(30000),
     });
@@ -183,7 +198,7 @@ export async function uploadImage({
 
   const response = await fetch(`${serverUrl.replace(/\/+$/, "")}/api/sync/upload`, {
     method: "POST",
-    headers: { Authorization: `Bearer ${syncKey}` },
+    headers: syncHeaders(),
     body: form,
     signal: AbortSignal.timeout(60000),
   });

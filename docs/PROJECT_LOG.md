@@ -4,6 +4,38 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-17 — Security audit & hardening + dashboard flex-fill cards; desktop v2.2.2
+
+- **Critical data leak fixed:** `/api/sync` snapshot returned every Setting row (including
+  `owner:credential` hash + `owner:email`); now whitelisted to public keys only (announcement,
+  freeDeliveryThreshold, email, phone, whatsappNumber).
+- **Sync auth hardened:** added `syncStaff()` (`X-Staff-Token` JWT verified + active StaffUser lookup);
+  `/api/sync` GET/POST, `/api/sync/ping`, `/api/sync/upload` require BOTH `Authorization: Bearer
+  SYNC_KEY` and a valid staff token; identity (worker/staffId) derived from token and body values
+  ignored; sync order updates are status-only (paymentMethod can only be changed by owner dashboard).
+  Desktop v2.2.2 stores staff JWT in main-process memory only (`setStaffToken`), sends `X-Staff-Token`
+  on ping/sync/upload, removes pre-login launch sync; renderer/API expose no token.
+- **Session security:** `session-secret.ts` requires OWNER_SESSION_SECRET or SYNC_KEY (>=16, no default);
+  owner/staff JWTs now set issuer + audience (`ecd-world` / `owner-session|staff-session`).
+- **Persistent rate limiting:** Prisma `RateLimit` model + `rate-limit-db.ts` (hashed keys);
+  owner login 6 failures/15m, staff login 10/15m (+ dummy scrypt verify for unknown users), public
+  orders 10/10m. Verified lockouts live (owner correct password blocked while locked; staff 429).
+- **Passwords/input:** min 8 chars for staff; payment method whitelists on public orders + owner update;
+  order reference P2002 retry; upload raster-only whitelist, 25MP pixel cap, WebP re-encode, generic
+  errors; `/api/images/[id]` safe mime + nosniff; `/api/health` reduced to `{ ok }`; owner/maintenance
+  endpoints `X-Robots-Tag` (owner page also noarchive).
+- **Electron:** `will-navigate` allowlist + external link browser handoff, permission request/check
+  denied; renderer re-verified no token/localStorage (only storefront cart/wishlist).
+- **Dashboard layout:** replaced fixed 3-row heights with flex-column cards (`items-start` grid);
+  lists `min-h-0 flex-1 overflow-y-auto` inside max-height cards (24rem Recent orders/Worker activity,
+  20rem Payments/Top products/Low stock). Short cards fit content (no dead space); tall lists fill card
+  and scroll to bottom border.
+- **Deps:** desktop audit 0; website runtime clean; 4 high advisories remain in Prisma CLI/config
+  build tools (deepmerge-ts/effect; needs Prisma 7 major, not runtime-reachable). Desktop installer
+  2.2.2 rebuilt. Test data cleaned; all tests passed.
+
+---
+
 ## 2026-12-17 — Dashboard compact scroll lists, bell tick-only mark-read, shared pagination for Orders & Activity
 
 - **Dashboard lists:** wrapped Payment methods, Recent orders, Worker activity, Top products and Low
