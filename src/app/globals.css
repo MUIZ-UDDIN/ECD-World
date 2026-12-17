@@ -171,6 +171,24 @@
   display: none;
 }
 
+/* Fixed-height dashboard lists show ~3 rows; anything extra scrolls */
+.list-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-sand) transparent;
+  overscroll-behavior: contain;
+}
+.list-scroll::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+.list-scroll::-webkit-scrollbar-thumb {
+  background: var(--color-sand);
+  border-radius: 999px;
+}
+.list-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

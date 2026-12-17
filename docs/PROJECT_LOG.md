@@ -4,6 +4,25 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-17 — Dashboard compact scroll lists, bell tick-only mark-read, shared pagination for Orders & Activity
+
+- **Dashboard lists:** wrapped Payment methods, Recent orders, Worker activity, Top products and Low
+  stock `<ul>` in `.list-scroll` with max-heights (~3 rows: 5.5rem / 17.25→16.5rem / 11.5rem / 8.5rem /
+  5.5rem) + `overflow-y-auto`; thin sand scrollbar + `overscroll-behavior: contain` in globals.css.
+- **Bell:** removed the toggle/“mark as unread” button entirely (Circle icon + toggleRead removed);
+  unread rows show only the tick (markRead → true), read rows show only delete; kept Mark all read.
+- **Pagination:** new shared server component `components/owner/pager.tsx` (Showing X–Y of Z, Prev /
+  windowed page numbers / Next, aria labels). `getOwnerOrders` now paginates (total/pages/safePage,
+  default 10/page) returning `{ items, total, page, pages, pageSize }`; Orders page adds `page` param +
+  `OwnerPager` preserving status/channel/q; Activity page uses 20/page and `OwnerPager` preserving
+  filter/member; Stock page switched to the same `OwnerPager` (20/page).
+- Verified locally (seed 12 orders, 25 activity, 6 low-stock, 4 payment methods): 5/5 lists clipped +
+  scrollable (~3 rows visible) desktop+mobile; bell 3 ticks → 2 + badge 2, no unread toggle; Orders
+  page 2 works (2 rows, Showing 11–12 of 12) + filtered next href keeps status; Activity page 2 (5 rows,
+  21–25); member page 2 keeps member/page=2 (2 rows, 21–22 of 22); Stock Showing 1–20 of 51. Data cleaned.
+
+---
+
 ## 2026-12-16 — Team Edit modal + data kept per member (staffId) + navbar width fix; desktop v2.2.1
 
 - **Schema:** `ActivityLog.staffId` and `Order.staffId` (nullable, indexed) so every worker action / shop

@@ -337,31 +337,41 @@ export async function getOwnerOrders({
   status = "all",
   q = "",
   channel = "all",
+  page = 1,
+  pageSize = 10,
 }: {
   status?: string;
   q?: string;
   channel?: string;
+  page?: number;
+  pageSize?: number;
 }) {
   const term = q.trim();
-  const orders = await prisma.order.findMany({
-    where: {
-      ...(status !== "all" ? { status } : {}),
-      ...(channel !== "all" ? { channel } : {}),
-      ...(term
-        ? {
-            OR: [
-              { reference: { contains: term } },
-              { customerName: { contains: term } },
-              { phone: { contains: term } },
-              { city: { contains: term } },
-            ],
-          }
-        : {}),
-    },
+  const where: Prisma.OrderWhereInput = {
+    ...(status !== "all" ? { status } : {}),
+    ...(channel !== "all" ? { channel } : {}),
+    ...(term
+      ? {
+          OR: [
+            { reference: { contains: term } },
+            { customerName: { contains: term } },
+            { phone: { contains: term } },
+            { city: { contains: term } },
+          ],
+        }
+      : {}),
+  };
+  const total = await prisma.order.count({ where });
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(Math.max(1, page), pages);
+  const items = await prisma.order.findMany({
+    where,
     orderBy: { createdAt: "desc" },
     include: { items: true },
+    skip: (safePage - 1) * pageSize,
+    take: pageSize,
   });
-  return orders;
+  return { items, total, page: safePage, pages, pageSize };
 }
 
 export async function getOwnerOrder(id: string) {

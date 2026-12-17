@@ -137,11 +137,21 @@ The owner can check the shop from any phone or browser — no install needed:
   entry has read/unread state (`ActivityLog.read`) with per-row toggle + delete, checkboxes with Select
   all, bulk Mark read / Mark unread, Delete selected, Delete all and a brand confirmation dialog.
   The header **notification bell** shows the unread count, opens a dropdown of the 5 latest activities
-  with unread dots, per-item read/unread + delete actions, Mark all read and See more; visiting the
-  Activity page marks everything read. Dashboard insight cards are not repeated on Activity anymore.
+  with unread dots, a tick button on unread rows only (marks that notification as read — no "mark as
+  unread" toggle in the bell), delete per item, Mark all read and See more; visiting the Activity
+  page marks everything read (read/unread toggles and bulk actions stay on the Activity page).
+  Dashboard insight cards are not repeated on Activity anymore.
 - **Cursor pointer** on buttons/selects across the dashboard (base CSS rule) including the bell.
+- **Overview cards stay fixed height:** Payment methods, Recent orders, Worker activity, Top products
+  and Low stock each show ~3 rows; anything extra scrolls inside the card with a thin scrollbar
+  (`.list-scroll`), so one busy list never stretches the dashboard. "All orders" / "All" links open the
+  full lists.
 - **Floating pill navigation** with 5 tabs (Overview / Orders / Stock / Team / Activity) — stacked
   icons+labels on mobile, pills on desktop (`sm:max-w-none` so all five tabs stay inside the pill).
+- **Pagination everywhere:** shared `OwnerPager` (same style as Stock) with **Prev / page numbers /
+  Next** and *Showing X–Y of Z* on Stock (20/page), Orders (10/page) and Activity (20/page). Page links
+  keep the active filters, channel, search, activity category and member filter; changing a filter
+  resets to page 1.
 - **CSV export:** Export menu on Overview lets you pick the report (summary, revenue by period, orders,
   payment methods, top products, stock, activity), choose **Current range or Custom From -> To dates** and
   Download CSV. Export CSV buttons on Orders (respects status/search), Stock (respects search) and Activity.
@@ -285,6 +295,12 @@ desktop/
   rows (mobile branded dropdown + desktop pills) and Export CSV carries `filter=`; checkboxes + bulk Mark
   unread + Delete selected + Delete all + single delete with brand confirm dialog; stock banner opens detail
   popup on mobile/desktop (z-index 60 above nav), Esc closes. Test data cleaned afterwards.
+- Dashboard polish v7 (local e2e, seeded 12 orders / 25 activity / 6 low-stock): all 5 dashboard lists
+  fixed height with inner scroll (~3 rows visible, mobile + desktop); bell shows tick only on unread
+  (3 ticks → one click → 2 ticks + badge 2, zero "Mark as unread" buttons); shared OwnerPager shows
+  "Showing 1–10 of 12" on Orders → Next page 2 (2 rows, "Showing 11–12 of 12"), filter preserved in next
+  href; Activity "Showing 1–20 of 25" → page 2 (5 rows, 21–25); member filter page 2 keeps `member=` +
+  `page=2` ("Showing 21–22 of 22", 2 rows); Stock pager unchanged ("Showing 1–20 of 51"). Data cleaned.
 - Owner v6 + desktop v2.2.1 (local e2e): Edit modal (3 password fields default; Reset password inside edit
   hides current → new/confirm; reset works; wrong current rejected; correct current + new works; name +
   username updated → login with new username works); Team stats show actions/shop sales/₨; View activity →

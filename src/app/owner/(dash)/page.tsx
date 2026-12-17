@@ -180,7 +180,7 @@ export default async function OwnerDashboardPage({
               much was paid by cash, card and online transfer.
             </p>
           ) : (
-            <ul className="mt-3 space-y-2.5">
+            <ul className="list-scroll mt-3 max-h-[5.5rem] space-y-2.5 overflow-y-auto pr-1">
               {stats.payments.map((payment) => (
                 <li key={payment.method} className="flex items-center justify-between gap-3">
                   <span className="flex items-center gap-2">
@@ -217,7 +217,7 @@ export default async function OwnerDashboardPage({
               No orders yet. They appear here the moment a customer checks out.
             </p>
           ) : (
-            <ul className="divide-y divide-line">
+            <ul className="list-scroll divide-y divide-line max-h-[16.5rem] overflow-y-auto">
               {stats.recentOrders.map((order) => (
                 <li key={order.id}>
                   <Link
@@ -269,7 +269,7 @@ export default async function OwnerDashboardPage({
               here with who did them.
             </p>
           ) : (
-            <ul className="divide-y divide-line">
+            <ul className="list-scroll divide-y divide-line max-h-[11.5rem] overflow-y-auto">
               {stats.activities.map((activity) => (
                 <li key={activity.id} className="flex gap-2.5 px-4 py-3">
                   <span className="mt-0.5 flex size-7 shrink-0 items-center justify-center rounded-full bg-shell text-[0.55rem] font-semibold text-forest uppercase">
@@ -303,7 +303,7 @@ export default async function OwnerDashboardPage({
               No sales in this range. Once orders arrive they are ranked here by revenue.
             </p>
           ) : (
-            <ul className="mt-3 space-y-2.5">
+            <ul className="list-scroll mt-3 max-h-[8.5rem] space-y-2.5 overflow-y-auto pr-1">
               {stats.topProducts.map((product, index) => (
                 <li key={product.slug} className="flex items-start gap-2.5">
                   <span className="mt-0.5 font-display text-sm text-clay">{index + 1}</span>
@@ -334,7 +334,7 @@ export default async function OwnerDashboardPage({
               reach 5 or fewer.
             </p>
           ) : (
-            <ul className="mt-3 space-y-2.5">
+            <ul className="list-scroll mt-3 max-h-[5.5rem] space-y-2.5 overflow-y-auto pr-1">
               {stats.lowStock.map((product) => (
                 <li key={product.slug} className="flex items-center justify-between gap-2">
                   <span className="truncate text-[0.8rem] text-ink">{product.name}</span>

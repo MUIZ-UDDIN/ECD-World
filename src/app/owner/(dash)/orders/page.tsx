@@ -2,6 +2,7 @@ import Link from "next/link";
 import { Search } from "lucide-react";
 import { OrdersChannelFilter } from "@/components/owner/orders-channel-filter";
 import { OrdersFilter } from "@/components/owner/orders-filter";
+import { OwnerPager } from "@/components/owner/pager";
 import { ChannelPill, ExportLink, PaymentPill, StatusPill } from "@/components/owner/ui";
 import { formatDate, formatPrice, STATUS_LABELS } from "@/lib/owner-format";
 import { getOwnerOrders } from "@/lib/owner-stats";
@@ -19,24 +20,33 @@ const CHANNEL_LABELS: Record<string, string> = {
 export default async function OwnerOrdersPage({
   searchParams,
 }: {
-  searchParams: Promise<{ status?: string; q?: string; channel?: string }>;
+  searchParams: Promise<{ status?: string; q?: string; channel?: string; page?: string }>;
 }) {
-  const { status = "all", q = "", channel = "all" } = await searchParams;
+  const { status = "all", q = "", channel = "all", page: pageParam } = await searchParams;
   const active = STATUSES.includes(status) ? status : "all";
   const activeChannel = CHANNELS.includes(channel) ? channel : "all";
-  const orders = await getOwnerOrders({ status: active, q, channel: activeChannel });
+  const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
+  const data = await getOwnerOrders({
+    status: active,
+    q,
+    channel: activeChannel,
+    page,
+    pageSize: 10,
+  });
+  const orders = data.items;
   const exportParams = new URLSearchParams({ type: "orders" });
   if (active !== "all") exportParams.set("status", active);
   if (activeChannel !== "all") exportParams.set("channel", activeChannel);
   if (q) exportParams.set("q", q);
 
-  const ordersHref = (next: { status?: string; channel?: string }) => {
+  const ordersHref = (next: { status?: string; channel?: string; page?: number }) => {
     const nextStatus = next.status ?? active;
     const nextChannel = next.channel ?? activeChannel;
     const params = new URLSearchParams();
     if (nextStatus !== "all") params.set("status", nextStatus);
     if (nextChannel !== "all") params.set("channel", nextChannel);
     if (q) params.set("q", q);
+    if (next.page && next.page > 1) params.set("page", String(next.page));
     const query = params.toString();
     return `/owner/orders${query ? `?${query}` : ""}`;
   };
@@ -50,7 +60,7 @@ export default async function OwnerOrdersPage({
             Orders
           </h1>
           <p className="mt-1.5 text-[0.84rem] text-muted">
-            {orders.length} {orders.length === 1 ? "order" : "orders"}
+            {data.total} {data.total === 1 ? "order" : "orders"}
             {activeChannel !== "all" ? ` · ${CHANNEL_LABELS[activeChannel]}` : ""}
             {active !== "all" ? ` · ${STATUS_LABELS[active]}` : ""}
             {q ? ` · matching “${q}”` : ""}
@@ -166,6 +176,14 @@ export default async function OwnerOrdersPage({
           ))}
         </ul>
       )}
+
+      <OwnerPager
+        page={data.page}
+        pages={data.pages}
+        total={data.total}
+        pageSize={data.pageSize}
+        href={(target) => ordersHref({ page: target })}
+      />
     </div>
   );
 }

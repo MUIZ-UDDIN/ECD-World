@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { ChevronLeft, ChevronRight } from "lucide-react";
 import { ActivityFilter } from "@/components/owner/activity-filter";
 import { ActivityManager } from "@/components/owner/activity-manager";
+import { OwnerPager } from "@/components/owner/pager";
 import { ExportLink } from "@/components/owner/ui";
 import { formatDateTime } from "@/lib/owner-format";
 import {
@@ -23,7 +23,7 @@ export default async function OwnerActivityPage({
   const memberId = typeof params.member === "string" ? params.member : "";
   const page = Math.max(1, Number.parseInt(params.page ?? "1", 10) || 1);
   const [data, memberInfo] = await Promise.all([
-    getOwnerActivity({ page, pageSize: 30, filter, memberId }),
+    getOwnerActivity({ page, pageSize: 20, filter, memberId }),
     memberId ? getStaffMember(memberId) : Promise.resolve(null),
   ]);
 
@@ -129,37 +129,13 @@ export default async function OwnerActivityPage({
         />
       )}
 
-      {data.pages > 1 && (
-        <div className="mt-5 flex items-center justify-between">
-          <p className="text-[0.74rem] text-muted">
-            Page {data.page} of {data.pages}
-          </p>
-          <div className="flex items-center gap-2">
-            <Link
-              href={buildQuery({ page: data.page - 1 })}
-              aria-disabled={data.page <= 1}
-              className={`inline-flex items-center gap-1 rounded-full border border-line bg-white/70 px-3.5 py-1.5 text-[0.76rem] font-medium ${
-                data.page <= 1
-                  ? "pointer-events-none opacity-40"
-                  : "text-forest hover:bg-shell"
-              }`}
-            >
-              <ChevronLeft className="size-3.5" /> Newer
-            </Link>
-            <Link
-              href={buildQuery({ page: data.page + 1 })}
-              aria-disabled={data.page >= data.pages}
-              className={`inline-flex items-center gap-1 rounded-full border border-line bg-white/70 px-3.5 py-1.5 text-[0.76rem] font-medium ${
-                data.page >= data.pages
-                  ? "pointer-events-none opacity-40"
-                  : "text-forest hover:bg-shell"
-              }`}
-            >
-              Older <ChevronRight className="size-3.5" />
-            </Link>
-          </div>
-        </div>
-      )}
+      <OwnerPager
+        page={data.page}
+        pages={data.pages}
+        total={data.total}
+        pageSize={data.pageSize}
+        href={(target) => buildQuery({ page: target })}
+      />
     </div>
   );
 }

@@ -1,5 +1,5 @@
-import Link from "next/link";
-import { ChevronLeft, ChevronRight, Search } from "lucide-react";
+import { Search } from "lucide-react";
+import { OwnerPager } from "@/components/owner/pager";
 import { StockList } from "@/components/owner/stock-list";
 import { ExportLink } from "@/components/owner/ui";
 import { formatDate } from "@/lib/owner-format";
@@ -15,7 +15,6 @@ export default async function OwnerStockPage({
   const { q = "", page: pageParam } = await searchParams;
   const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
   const data = await getOwnerStock({ q, page, pageSize: 20 });
-  const pages = Math.max(1, Math.ceil(data.total / data.pageSize));
 
   const href = (target: number) => {
     const params = new URLSearchParams();
@@ -97,37 +96,13 @@ export default async function OwnerStockPage({
         <StockList items={items} />
       )}
 
-      {pages > 1 && (
-        <div className="mt-5 flex items-center justify-between">
-          <p className="text-[0.74rem] text-muted">
-            Page {data.page} of {pages}
-          </p>
-          <div className="flex items-center gap-2">
-            <Link
-              href={href(Math.max(1, data.page - 1))}
-              aria-disabled={data.page <= 1}
-              className={`inline-flex items-center gap-1 rounded-full border border-line bg-white/70 px-3.5 py-1.5 text-[0.76rem] font-medium ${
-                data.page <= 1
-                  ? "pointer-events-none opacity-40"
-                  : "text-forest hover:bg-shell"
-              }`}
-            >
-              <ChevronLeft className="size-3.5" /> Prev
-            </Link>
-            <Link
-              href={href(Math.min(pages, data.page + 1))}
-              aria-disabled={data.page >= pages}
-              className={`inline-flex items-center gap-1 rounded-full border border-line bg-white/70 px-3.5 py-1.5 text-[0.76rem] font-medium ${
-                data.page >= pages
-                  ? "pointer-events-none opacity-40"
-                  : "text-forest hover:bg-shell"
-              }`}
-            >
-              Next <ChevronRight className="size-3.5" />
-            </Link>
-          </div>
-        </div>
-      )}
+      <OwnerPager
+        page={data.page}
+        pages={Math.max(1, Math.ceil(data.total / data.pageSize))}
+        total={data.total}
+        pageSize={data.pageSize}
+        href={href}
+      />
     </div>
   );
 }

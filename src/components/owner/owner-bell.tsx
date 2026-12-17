@@ -8,7 +8,6 @@ import {
   Bell,
   Check,
   CheckCheck,
-  Circle,
   Trash2,
 } from "lucide-react";
 import {
@@ -97,15 +96,15 @@ export function OwnerBell({
     }
   };
 
-  const toggleRead = async (activity: RecentActivity) => {
-    const nextRead = !activity.read;
+  const markRead = async (activity: RecentActivity) => {
+    if (activity.read) return;
     setList((current) =>
-      current.map((item) => (item.id === activity.id ? { ...item, read: nextRead } : item)),
+      current.map((item) => (item.id === activity.id ? { ...item, read: true } : item)),
     );
-    setUnseen((count) => (nextRead ? Math.max(0, count - 1) : count + 1));
+    setUnseen((count) => Math.max(0, count - 1));
     setPending(activity.id);
     try {
-      await ownerMarkActivitiesAction([activity.id], nextRead);
+      await ownerMarkActivitiesAction([activity.id], true);
       router.refresh();
     } finally {
       setPending(null);
@@ -212,20 +211,18 @@ export function OwnerBell({
                     </p>
                   </div>
                   <div className="flex shrink-0 items-start">
-                    <button
-                      type="button"
-                      onClick={() => void toggleRead(activity)}
-                      disabled={pending === activity.id}
-                      title={activity.read ? "Mark as unread" : "Mark as read"}
-                      aria-label={activity.read ? "Mark as unread" : "Mark as read"}
-                      className="cursor-pointer rounded-full p-1.5 text-muted transition-colors hover:bg-shell hover:text-forest disabled:opacity-40"
-                    >
-                      {activity.read ? (
-                        <Circle className="size-3.5" aria-hidden />
-                      ) : (
+                    {!activity.read && (
+                      <button
+                        type="button"
+                        onClick={() => void markRead(activity)}
+                        disabled={pending === activity.id}
+                        title="Mark as read"
+                        aria-label="Mark as read"
+                        className="cursor-pointer rounded-full p-1.5 text-muted transition-colors hover:bg-shell hover:text-forest disabled:opacity-40"
+                      >
                         <Check className="size-3.5" aria-hidden />
-                      )}
-                    </button>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => void removeActivity(activity.id)}
