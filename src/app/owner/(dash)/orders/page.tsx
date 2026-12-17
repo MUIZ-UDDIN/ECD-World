@@ -78,6 +78,7 @@ export default async function OwnerOrdersPage({
         {STATUSES.map((item) => (
           <Link
             key={item}
+            prefetch={false}
             href={ordersHref({ status: item })}
             className={`shrink-0 rounded-full border px-3.5 py-1.5 text-[0.76rem] font-medium transition-colors ${
               active === item
@@ -97,6 +98,7 @@ export default async function OwnerOrdersPage({
         {CHANNELS.map((item) => (
           <Link
             key={item}
+            prefetch={false}
             href={ordersHref({ channel: item })}
             className={`shrink-0 rounded-full border px-3.5 py-1.5 text-[0.76rem] font-medium transition-colors ${
               activeChannel === item
@@ -147,6 +149,7 @@ export default async function OwnerOrdersPage({
           {orders.map((order) => (
             <li key={order.id}>
               <Link
+                prefetch={false}
                 href={`/owner/orders/${order.id}`}
                 className="block rounded-2xl border border-line bg-white/70 p-4 transition-colors hover:border-forest/20 hover:bg-white"
               >

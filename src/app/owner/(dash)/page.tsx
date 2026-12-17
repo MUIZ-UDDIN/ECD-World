@@ -68,6 +68,7 @@ export default async function OwnerDashboardPage({
           return (
             <Link
               key={option.key}
+              prefetch={false}
               href={option.key === "30d" ? "/owner" : `/owner?range=${option.key}`}
               aria-current={active ? "true" : undefined}
               className={`rounded-full border px-3.5 py-1.5 text-[0.76rem] font-medium transition-colors ${
@@ -206,6 +207,7 @@ export default async function OwnerDashboardPage({
               Recent orders
             </h2>
             <Link
+              prefetch={false}
               href="/owner/orders"
               className="inline-flex items-center gap-1 text-[0.76rem] text-forest hover:text-clay"
             >
@@ -221,6 +223,7 @@ export default async function OwnerDashboardPage({
               {stats.recentOrders.map((order) => (
                 <li key={order.id}>
                   <Link
+                    prefetch={false}
                     href={`/owner/orders/${order.id}`}
                     className="block px-4 py-3 transition-colors hover:bg-shell/40 sm:px-5"
                   >
@@ -257,6 +260,7 @@ export default async function OwnerDashboardPage({
               Worker activity
             </h2>
             <Link
+              prefetch={false}
               href="/owner/activity"
               className="inline-flex items-center gap-1 text-[0.76rem] text-forest hover:text-clay"
             >
@@ -294,7 +298,7 @@ export default async function OwnerDashboardPage({
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
               Top products · {stats.range.label}
             </h2>
-            <Link href="/owner/stock" className="text-[0.72rem] text-forest hover:text-clay">
+            <Link prefetch={false} href="/owner/stock" className="text-[0.72rem] text-forest hover:text-clay">
               Stock
             </Link>
           </div>
@@ -324,7 +328,7 @@ export default async function OwnerDashboardPage({
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
               Low stock
             </h2>
-            <Link href="/owner/stock" className="text-[0.72rem] text-forest hover:text-clay">
+            <Link prefetch={false} href="/owner/stock" className="text-[0.72rem] text-forest hover:text-clay">
               All stock
             </Link>
           </div>

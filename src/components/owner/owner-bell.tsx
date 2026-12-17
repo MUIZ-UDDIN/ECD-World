@@ -241,6 +241,7 @@ export function OwnerBell({
 
           <div className="border-t border-line p-2">
             <Link
+              prefetch={false}
               href="/owner/activity"
               onClick={() => setOpen(false)}
               className="flex items-center justify-center gap-1.5 rounded-full bg-forest px-4 py-2 text-[0.76rem] font-medium text-cream transition-colors hover:bg-pine"

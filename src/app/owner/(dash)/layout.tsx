@@ -23,7 +23,7 @@ export default async function OwnerLayout({ children }: { children: React.ReactN
       <OwnerLiveRefresh />
       <header className="sticky top-0 z-40 border-b border-line bg-cream/92 backdrop-blur-xl">
         <div className="mx-auto flex h-14 max-w-5xl items-center justify-between gap-3 px-4 sm:px-6">
-          <Link href="/owner" className="flex items-center gap-2.5">
+          <Link href="/owner" prefetch={false} className="flex items-center gap-2.5">
             <Image
               src="/brand/logo-256.png"
               alt=""

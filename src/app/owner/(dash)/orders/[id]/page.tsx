@@ -31,6 +31,7 @@ export default async function OwnerOrderPage({ params }: { params: Promise<{ id:
   return (
     <div>
       <Link
+        prefetch={false}
         href="/owner/orders"
         className="inline-flex items-center gap-1.5 text-[0.78rem] text-muted hover:text-forest"
       >

@@ -80,6 +80,7 @@ export default async function OwnerActivityPage({
         </p>
         {memberId && (
           <Link
+            prefetch={false}
             href={`/owner/activity${filter === "all" ? "" : `?filter=${filter}`}`}
             className="rounded-full border border-line bg-white/70 px-3 py-1.5 text-[0.72rem] font-medium text-forest transition-colors hover:border-forest/30"
           >
@@ -98,6 +99,7 @@ export default async function OwnerActivityPage({
           return (
             <Link
               key={option.key}
+              prefetch={false}
               href={buildQuery({ filter: option.key })}
               aria-current={active ? "true" : undefined}
               className={`rounded-full border px-3.5 py-1.5 text-[0.76rem] font-medium transition-colors ${

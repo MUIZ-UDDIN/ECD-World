@@ -44,6 +44,7 @@ export function OwnerPager({
       </p>
       <nav aria-label="Pagination" className="flex items-center gap-1">
         <Link
+          prefetch={false}
           href={href(Math.max(1, page - 1))}
           aria-disabled={page <= 1}
           aria-label="Previous page"
@@ -59,6 +60,7 @@ export function OwnerPager({
           ) : (
             <Link
               key={item}
+              prefetch={false}
               href={href(item)}
               aria-current={item === page ? "page" : undefined}
               aria-label={`Page ${item}`}
@@ -71,6 +73,7 @@ export function OwnerPager({
           ),
         )}
         <Link
+          prefetch={false}
           href={href(Math.min(pages, page + 1))}
           aria-disabled={page >= pages}
           aria-label="Next page"

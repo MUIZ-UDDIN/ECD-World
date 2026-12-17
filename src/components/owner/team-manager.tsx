@@ -355,7 +355,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
                     >
                       <Pencil className="size-3.5" aria-hidden /> Edit
                     </button>
-                    <Link href={`/owner/activity?member=${member.id}`} className={chip}>
+                    <Link prefetch={false} href={`/owner/activity?member=${member.id}`} className={chip}>
                       <Activity className="size-3.5" aria-hidden /> View activity
                     </Link>
                     <button

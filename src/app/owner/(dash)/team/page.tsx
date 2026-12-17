@@ -38,7 +38,7 @@ export default async function OwnerTeamPage() {
       <p className="mt-5 flex flex-wrap items-center gap-1.5 text-[0.74rem] text-muted">
         Owner sees everything on the dashboard: every member&apos;s activity and sales stay saved
         even if their login is deleted.
-        <Link href="/owner/activity" className="font-medium text-forest hover:text-clay">
+        <Link prefetch={false} href="/owner/activity" className="font-medium text-forest hover:text-clay">
           View all activity →
         </Link>
       </p>
