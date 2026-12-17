@@ -150,11 +150,15 @@ The owner can check the shop from any phone or browser — no install needed:
   when content overflows — no 3-item cap, no dead space, and empty-state text centers in the card.
   "All orders" / "All" links open the full lists.
 - **Fast navigation:** every dashboard route has an instant loading skeleton (`loading.tsx`) so
-  client-side tab switches paint immediately (nav links prefetch the skeleton); the header bell loads
-  inside `<Suspense>` instead of blocking the page; dashboard queries run in parallel (range orders,
-  recent orders, products, activity, active count), Orders/Activity fetch count + page together, and
-  Team stats are grouped in one round trip (no per-staff queries). Production functions run in
-  `sin1` next to the Neon database (`vercel.json`).
+  client-side tab switches paint the skeleton immediately (~40ms URL change, then warm content ~0.3–0.7s).
+  The header bell loads inside `<Suspense>` instead of blocking the page; dashboard queries run in
+  parallel (range orders, recent orders, products, activity, active count), Orders/Activity fetch
+  count + page together, and Team stats are grouped in one round trip (no per-staff queries).
+  **Prefetch is disabled on all owner links** (nav tabs, status/channel/range/activity filters,
+  pagination, list rows) — Next was prefetching dozens of filtered URLs per page load, creating a
+  serverless + DB stampede; the loading skeleton already gives instant feedback on click.
+  Production functions run in `sin1` next to the Neon database (`vercel.json`). `favicon.ico` is
+  present (no console 404).
 - **Floating pill navigation** with 5 tabs (Overview / Orders / Stock / Team / Activity) — stacked
   icons+labels on mobile, pills on desktop (`sm:max-w-none` so all five tabs stay inside the pill).
 - **Pagination everywhere:** shared `OwnerPager` (same style as Stock) with **Prev / page numbers /

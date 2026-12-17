@@ -7,12 +7,15 @@ Newest first. One entry per working session.
 ## 2026-12-17 — Faster owner navigation, escalating lockouts, equal-height dashboard rows
 
 - **Navigation speed:** production timings were 1.1–2.7s per tab. Added `owner/(dash)/loading.tsx`
-  skeleton (enables instant/loading-boundary prefetch on tab clicks), moved the header bell into
-  `OwnerBellServer` inside `<Suspense>` (no longer blocks layout), `getOwnerDashboard` now runs 5
-  parallel scoped queries (range-scoped orders with minimal selects + active count + take-5 recent),
-  `getOwnerOrders`/`getOwnerActivity` fetch count+page in parallel, `getOwnerStaff` replaced 2n
-  per-staff queries with 4 parallel groupBy queries. Local build verified: click→URL boundary ~90ms
-  (was waiting for full RSC); DB-side latency remains location-dependent (functions already `sin1`).
+  skeleton, moved the header bell into `OwnerBellServer` inside `<Suspense>` (no longer blocks
+  layout), `getOwnerDashboard` runs 5 parallel scoped queries, `getOwnerOrders`/`getOwnerActivity`
+  fetch count+page in parallel, `getOwnerStaff` replaced 2n per-staff queries with 4 parallel groupBy
+  queries. **Prefetch storm fixed:** Next was prefetching every status/channel/range/activity-filter
+  and list-item Link on each page (dozens of `_rsc` serverless+DB requests per load); `prefetch={false}`
+  on all owner Links now — background `_rsc` requests on Overview: 0. Verified production nav
+  (second pass): URL/skeleton ~280–300ms, content Orders 298ms, Stock 306ms, Team 282ms, Activity
+  342ms, Overview 730ms (first pass 0.3–1.6s, previously 1.1–2.7s with no skeleton). Added a real
+  `src/app/favicon.ico` (from icon.png) to remove the lone `/favicon.ico` 404 console error.
 - **Escalating login lockout (`LoginGuard`):** replaces 15-min flat limit for owner/staff logins.
   Attempts 1–5: "5 of 6 … 1 of 6 attempts remaining."; 6th failure: locked 1 minute; after the first
   lock expires, any single wrong attempt locks 30 minutes; success clears the guard. Both owner form
