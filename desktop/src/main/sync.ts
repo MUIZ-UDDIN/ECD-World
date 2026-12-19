@@ -9,6 +9,7 @@ import {
   pendingCreditAccountArchiveRows,
   pendingCreditAccounts,
   pendingCreditInvoices,
+  pendingCreditPaymentMethodOps,
   pendingCreditPayments,
   pendingDeletes,
   pendingExpenseCategoryOps,
@@ -106,6 +107,7 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
   const creditArchiveRows = pendingCreditAccountArchiveRows();
   const creditArchivesToPush = creditArchiveRows.map((row) => row.payload);
   const expenseCategoryOps = pendingExpenseCategoryOps();
+  const creditMethodOps = pendingCreditPaymentMethodOps();
   const expenseIds = expensesToPush.map((item) => item.clientRef);
   const creditAccountIds = creditAccountsToPush.map((item) => item.clientRef);
   const creditInvoiceIds = creditInvoicesToPush.map((item) => item.clientRef);
@@ -144,6 +146,8 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
     creditInvoices: creditInvoicesToPush,
     creditPayments: creditPaymentsToPush,
     creditAccountArchives: creditArchivesToPush,
+    newCreditPaymentMethods: creditMethodOps.added.map((name) => ({ name })),
+    removedCreditPaymentMethods: creditMethodOps.removed,
   };
 
   try {
@@ -205,6 +209,8 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
       creditArchiveIds,
       expenseCategoryAdds: expenseCategoryOps.added,
       expenseCategoryRemoves: expenseCategoryOps.removed,
+      creditPaymentMethodAdds: creditMethodOps.added,
+      creditPaymentMethodRemoves: creditMethodOps.removed,
     });
     const saleResults = data.saleResults ?? [];
     removePendingSales(
@@ -243,7 +249,9 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
         creditPaymentsToPush.length +
         creditArchivesToPush.length +
         expenseCategoryOps.added.length +
-        expenseCategoryOps.removed.length,
+        expenseCategoryOps.removed.length +
+        creditMethodOps.added.length +
+        creditMethodOps.removed.length,
       serverTime: data.serverTime,
       at,
       saleResults,

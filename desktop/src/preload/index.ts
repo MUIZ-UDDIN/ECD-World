@@ -64,6 +64,9 @@ const api: EcdApi = {
     createInvoice: (input) => ipcRenderer.invoke("credit:createInvoice", input),
     recordPayment: (input) => ipcRenderer.invoke("credit:recordPayment", input),
     archiveAccount: (args) => ipcRenderer.invoke("credit:archiveAccount", args),
+    paymentMethods: () => ipcRenderer.invoke("credit:paymentMethods"),
+    addPaymentMethod: (name) => ipcRenderer.invoke("credit:addPaymentMethod", name),
+    removePaymentMethod: (name) => ipcRenderer.invoke("credit:removePaymentMethod", name),
   },
 
   printPage: () => ipcRenderer.invoke("app:print"),

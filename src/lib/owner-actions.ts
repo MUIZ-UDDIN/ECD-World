@@ -19,13 +19,19 @@ import {
   loginGuardKey,
   recordLoginFailure,
 } from "@/lib/login-guard";
-import { parseCreditPaymentMethod, parseRupees } from "@/lib/ledger";
+import { parseRupees } from "@/lib/ledger";
 import { allocateCreditPayment } from "@/lib/credit-ledger";
 import {
   addExpenseCategory,
   getExpenseCategoryNames,
   removeExpenseCategory,
 } from "@/lib/expense-categories";
+import {
+  addCreditPaymentMethod,
+  getCreditPaymentMethodNames,
+  pickCreditPaymentMethod,
+  removeCreditPaymentMethod,
+} from "@/lib/credit-payment-methods";
 
 export type OwnerLoginState = { error?: string } | null;
 
@@ -176,6 +182,20 @@ export async function ownerRemoveExpenseCategoryValueAction(name: string) {
   return result;
 }
 
+export async function ownerAddCreditPaymentMethodAction(name: string) {
+  await requireOwner();
+  const result = await addCreditPaymentMethod(String(name ?? ""));
+  revalidatePath("/owner", "layout");
+  return result;
+}
+
+export async function ownerRemoveCreditPaymentMethodAction(name: string) {
+  await requireOwner();
+  const result = await removeCreditPaymentMethod(String(name ?? ""));
+  revalidatePath("/owner", "layout");
+  return result;
+}
+
 export async function ownerAddExpenseAction(formData: FormData) {
   await requireOwner();
   const owner = await currentOwner();
@@ -219,7 +239,10 @@ export async function ownerRecordCreditPaymentAction(formData: FormData) {
   const owner = await currentOwner();
   const accountId = String(formData.get("accountId") ?? "").trim();
   const amount = parseRupees(formData.get("amount"));
-  const method = parseCreditPaymentMethod(formData.get("method")) ?? "Cash";
+  const method = pickCreditPaymentMethod(
+    await getCreditPaymentMethodNames(),
+    formData.get("method"),
+  );
   const note = String(formData.get("note") ?? "").trim().slice(0, 300);
   const itemRefs = formData
     .getAll("itemRefs")

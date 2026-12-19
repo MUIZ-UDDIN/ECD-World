@@ -4,7 +4,7 @@ import {
   ownerRecordCreditPaymentAction,
 } from "@/lib/owner-actions";
 import { formatDateTime, formatPrice } from "@/lib/owner-format";
-import { CREDIT_PAYMENT_METHODS } from "@/lib/ledger";
+import { CreditMethodPicker } from "@/components/owner/credit-method-picker";
 import { cn } from "@/lib/utils";
 import { ArchiveRestore, Wallet } from "lucide-react";
 
@@ -14,7 +14,13 @@ function itemStatus(due: number, paidAmount: number) {
   return "Unpaid";
 }
 
-function ActiveAccount({ account }: { account: OwnerCreditAccount }) {
+function ActiveAccount({
+  account,
+  paymentMethods,
+}: {
+  account: OwnerCreditAccount;
+  paymentMethods: string[];
+}) {
   const outstandingItems = account.invoices.flatMap((invoice) =>
     invoice.items
       .filter((item) => item.due > 0)
@@ -167,17 +173,11 @@ function ActiveAccount({ account }: { account: OwnerCreditAccount }) {
               aria-label={`Payment amount for ${account.name}`}
               className="w-full rounded-lg border border-line bg-white px-2.5 py-1.5 text-[0.74rem] text-ink focus:border-forest focus:outline-none"
             />
-            <select
-              name="method"
-              aria-label={`Payment method for ${account.name}`}
-              className="w-full rounded-lg border border-line bg-white px-2 py-1.5 text-[0.74rem] text-ink focus:border-forest focus:outline-none"
-            >
-              {CREDIT_PAYMENT_METHODS.map((method) => (
-                <option key={method} value={method}>
-                  {method}
-                </option>
-              ))}
-            </select>
+            <CreditMethodPicker
+              methods={paymentMethods}
+              initial={paymentMethods[0]}
+              accountName={account.name}
+            />
             <input
               name="note"
               placeholder="Note (optional)"
@@ -229,6 +229,7 @@ function ActiveAccount({ account }: { account: OwnerCreditAccount }) {
 export function OwnerCreditPanel({
   accounts,
   totals,
+  paymentMethods,
   standalone = false,
   emptyText,
 }: {
@@ -242,6 +243,7 @@ export function OwnerCreditPanel({
     archived: number;
     withBalance: number;
   };
+  paymentMethods: string[];
   standalone?: boolean;
   emptyText?: string;
 }) {
@@ -270,41 +272,50 @@ export function OwnerCreditPanel({
         </div>
       )}
 
-      <div className={cn("grid grid-cols-3 gap-2 text-center", !standalone && "mt-3")}>
-        <div className="rounded-xl border border-line bg-cream/50 px-2 py-2">
-          <p className="text-[0.58rem] font-semibold tracking-[0.1em] text-muted uppercase">
-            Outstanding
-          </p>
-          <p className="mt-0.5 font-display text-lg text-clay">{formatPrice(totals.outstanding)}</p>
+      {!standalone && (
+        <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-xl border border-line bg-cream/50 px-2 py-2">
+            <p className="text-[0.58rem] font-semibold tracking-[0.1em] text-muted uppercase">
+              Outstanding
+            </p>
+            <p className="mt-0.5 font-display text-lg text-clay">
+              {formatPrice(totals.outstanding)}
+            </p>
+          </div>
+          <div className="rounded-xl border border-line bg-cream/50 px-2 py-2">
+            <p className="text-[0.58rem] font-semibold tracking-[0.1em] text-muted uppercase">
+              Credit given
+            </p>
+            <p className="mt-0.5 font-display text-lg text-forest">{formatPrice(totals.invoiced)}</p>
+          </div>
+          <div className="rounded-xl border border-line bg-cream/50 px-2 py-2">
+            <p className="text-[0.58rem] font-semibold tracking-[0.1em] text-muted uppercase">
+              Received
+            </p>
+            <p className="mt-0.5 font-display text-lg text-pine">{formatPrice(totals.paid)}</p>
+          </div>
         </div>
-        <div className="rounded-xl border border-line bg-cream/50 px-2 py-2">
-          <p className="text-[0.58rem] font-semibold tracking-[0.1em] text-muted uppercase">
-            Credit given
-          </p>
-          <p className="mt-0.5 font-display text-lg text-forest">{formatPrice(totals.invoiced)}</p>
-        </div>
-        <div className="rounded-xl border border-line bg-cream/50 px-2 py-2">
-          <p className="text-[0.58rem] font-semibold tracking-[0.1em] text-muted uppercase">
-            Received
-          </p>
-          <p className="mt-0.5 font-display text-lg text-pine">{formatPrice(totals.paid)}</p>
-        </div>
-      </div>
+      )}
 
       {active.length === 0 ? (
-        <p className="mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center text-[0.78rem] leading-relaxed text-muted">
+        <p
+          className={cn(
+            "rounded-xl border border-dashed border-line px-4 py-8 text-center text-[0.78rem] leading-relaxed text-muted",
+            !standalone && "mt-4",
+          )}
+        >
           {emptyText ??
             "No active credit accounts. Create a company or school in the desktop app's Credit page, then credit invoices and payments show up here."}
         </p>
       ) : (
         <ul
           className={cn(
-            "mt-3 space-y-2.5",
-            !standalone && "max-h-[28rem] overflow-y-auto pr-1",
+            "space-y-2.5",
+            !standalone && "mt-3 max-h-[28rem] overflow-y-auto pr-1",
           )}
         >
           {active.map((account) => (
-            <ActiveAccount key={account.id} account={account} />
+            <ActiveAccount key={account.id} account={account} paymentMethods={paymentMethods} />
           ))}
         </ul>
       )}

@@ -4,8 +4,15 @@ import { prisma } from "@/lib/db";
 import { nextCreditReference, nextOrderReference } from "@/lib/order-ref";
 import { syncAuthorised, syncStaff } from "@/lib/sync-auth";
 import { getSyncRevision } from "@/lib/sync-revision";
-import { parseCreditPaymentMethod, parseRupees } from "@/lib/ledger";
+import { parseRupees } from "@/lib/ledger";
 import { allocateCreditPayment } from "@/lib/credit-ledger";
+import {
+  addCreditPaymentMethod,
+  getCreditPaymentMethodNames,
+  getCreditPaymentMethods,
+  pickCreditPaymentMethod,
+  removeCreditPaymentMethod,
+} from "@/lib/credit-payment-methods";
 import {
   addExpenseCategory,
   getExpenseCategories,
@@ -238,6 +245,7 @@ async function snapshot(
     creditInvoices,
     creditPayments,
     expenseCategories,
+    creditPaymentMethods,
   ] = await Promise.all([
     prisma.product.findMany({ orderBy: { name: "asc" }, include: productInclude }),
     prisma.category.findMany({ orderBy: { position: "asc" } }),
@@ -265,6 +273,7 @@ async function snapshot(
       },
     }),
     getExpenseCategories(),
+    getCreditPaymentMethods(),
   ]);
 
   return {
@@ -305,6 +314,7 @@ async function snapshot(
       createdAt: expense.createdAt.toISOString(),
     })),
     expenseCategories: expenseCategories.map((category) => category.name),
+    creditPaymentMethods: creditPaymentMethods.map((method) => method.name),
     credit: {
       accounts: creditAccounts.map((account) => ({
         id: account.id,
@@ -445,6 +455,8 @@ export async function POST(request: Request) {
     creditAccountArchives?: CreditArchiveInput[];
     newExpenseCategories?: ExpenseCategoryInput[];
     removedExpenseCategories?: string[];
+    newCreditPaymentMethods?: ExpenseCategoryInput[];
+    removedCreditPaymentMethods?: string[];
   };
   try {
     body = await request.json();
@@ -490,6 +502,16 @@ export async function POST(request: Request) {
   ).slice(0, 50);
   const removedExpenseCategories: string[] = (Array.isArray(body.removedExpenseCategories)
     ? body.removedExpenseCategories
+    : []
+  )
+    .map((name) => String(name).trim())
+    .filter(Boolean)
+    .slice(0, 50);
+  const newCreditPaymentMethods: ExpenseCategoryInput[] = (
+    Array.isArray(body.newCreditPaymentMethods) ? body.newCreditPaymentMethods : []
+  ).slice(0, 50);
+  const removedCreditPaymentMethods: string[] = (Array.isArray(body.removedCreditPaymentMethods)
+    ? body.removedCreditPaymentMethods
     : []
   )
     .map((name) => String(name).trim())
@@ -601,6 +623,13 @@ export async function POST(request: Request) {
   for (const name of removedExpenseCategories) {
     await removeExpenseCategory(name).catch(() => null);
   }
+
+  // ---- credit payment methods add/remove (desktop manages its own list) ----
+  for (const input of newCreditPaymentMethods) {
+    const name = typeof input === "string" ? input : String(input?.name ?? "");
+    await addCreditPaymentMethod(name).catch(() => null);
+  }
+  const activeCreditPaymentMethods = await getCreditPaymentMethodNames();
 
   // ---- credit accounts (business / school / person) ----
   for (const input of creditAccountInputs) {
@@ -851,7 +880,7 @@ export async function POST(request: Request) {
         creditResults.payments.push({ clientRef, ok: false, error: "Enter an amount above zero." });
         continue;
       }
-      const method = parseCreditPaymentMethod(input.method) ?? "Cash";
+      const method = pickCreditPaymentMethod(activeCreditPaymentMethods, input.method);
       const note = String(input.note ?? "").trim().slice(0, 300);
       const itemRefs = (Array.isArray(input.itemRefs) ? input.itemRefs : [])
         .map((ref) => String(ref).trim())
@@ -890,6 +919,11 @@ export async function POST(request: Request) {
     } catch {
       creditResults.payments.push({ clientRef, ok: false, error: "Could not save this payment." });
     }
+  }
+
+  // Remove payment methods only after pending credit payments were processed.
+  for (const name of removedCreditPaymentMethods) {
+    await removeCreditPaymentMethod(name).catch(() => null);
   }
 
   // ---- apply shop (onsite) sales from the desktop app ----
@@ -1181,7 +1215,9 @@ export async function POST(request: Request) {
     creditPaymentInputs.length > 0 ||
     creditArchiveInputs.length > 0 ||
     newExpenseCategories.length > 0 ||
-    removedExpenseCategories.length > 0
+    removedExpenseCategories.length > 0 ||
+    newCreditPaymentMethods.length > 0 ||
+    removedCreditPaymentMethods.length > 0
   ) {
     revalidatePath("/", "layout");
   }

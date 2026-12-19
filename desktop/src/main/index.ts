@@ -2,6 +2,7 @@ import { app, BrowserWindow, ipcMain, shell } from "electron";
 import path from "node:path";
 import {
   ORDER_STATUSES,
+  addCreditPaymentMethodLocal,
   addExpenseCategoryLocal,
   archiveCreditAccount,
   createCategory,
@@ -18,11 +19,13 @@ import {
   hasPendingChanges,
   initDb,
   listCreditData,
+  listCreditPaymentMethods,
   listExpenseCategories,
   listExpenses,
   listOrders,
   listProducts,
   prepareLocalSale,
+  removeCreditPaymentMethodLocal,
   recordCreditPayment,
   removeExpenseCategoryLocal,
   saveProduct,
@@ -539,6 +542,21 @@ function registerIpc() {
       return archiveCreditAccount(String(args?.accountId ?? ""), args?.archived !== false);
     },
   );
+
+  ipcMain.handle("credit:paymentMethods", () => {
+    guard();
+    return listCreditPaymentMethods();
+  });
+
+  ipcMain.handle("credit:addPaymentMethod", (_event, name: string) => {
+    guard();
+    return addCreditPaymentMethodLocal(String(name ?? ""));
+  });
+
+  ipcMain.handle("credit:removePaymentMethod", (_event, name: string) => {
+    guard();
+    return removeCreditPaymentMethodLocal(String(name ?? ""));
+  });
 
   ipcMain.handle("app:print", (event) => {
     guard();

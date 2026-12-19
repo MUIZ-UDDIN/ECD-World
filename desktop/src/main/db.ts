@@ -173,6 +173,12 @@ export function initDb(file: string) {
     CREATE TABLE IF NOT EXISTS pending_expense_categories (
       name TEXT PRIMARY KEY, action TEXT, created_at TEXT
     );
+    CREATE TABLE IF NOT EXISTS credit_payment_methods (
+      name TEXT PRIMARY KEY, position INTEGER DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS pending_credit_payment_methods (
+      name TEXT PRIMARY KEY, action TEXT, created_at TEXT
+    );
   `);
 
   // Additive migrations for SQLite files created by older app versions.
@@ -194,6 +200,16 @@ export function initDb(file: string) {
       "insert into expense_categories (name, position) values (?, ?)",
     );
     EXPENSE_CATEGORIES.forEach((name, index) => insertCategory.run(name, index + 1));
+  }
+
+  const creditMethodCount = db
+    .prepare("select count(*) as n from credit_payment_methods")
+    .get() as { n: number };
+  if (Number(creditMethodCount.n) === 0) {
+    const insertMethod = db.prepare(
+      "insert into credit_payment_methods (name, position) values (?, ?)",
+    );
+    CREDIT_PAYMENT_METHODS.forEach((name, index) => insertMethod.run(name, index + 1));
   }
 
   // Local PINs from older versions are no longer used (owner-managed logins now).
@@ -800,6 +816,105 @@ export function clearSentExpenseCategoryOps(added: string[], removed: string[]) 
   for (const name of removed) statement.run(name, "remove");
 }
 
+/* ------------------------------------------------- credit payment methods --- */
+
+export function listCreditPaymentMethods(): string[] {
+  return (
+    db
+      .prepare(
+        "select name from credit_payment_methods order by position asc, name collate nocase asc",
+      )
+      .all() as { name: string }[]
+  ).map((row) => row.name);
+}
+
+export function addCreditPaymentMethodLocal(
+  rawName: string,
+): CreditActionResult<string> {
+  const name = rawName.trim().replace(/\s+/g, " ").slice(0, 40);
+  if (name.length < 2) {
+    return { ok: false, error: "Payment method must be at least 2 characters." };
+  }
+  const existing = db
+    .prepare("select name from credit_payment_methods where lower(name) = lower(?)")
+    .get(name) as { name: string } | undefined;
+  if (existing) return { ok: false, error: "That payment method already exists." };
+  const max = db
+    .prepare("select coalesce(max(position), 0) as n from credit_payment_methods")
+    .get() as { n: number };
+  const now = new Date().toISOString();
+  db.exec("BEGIN");
+  try {
+    db.prepare("insert into credit_payment_methods (name, position) values (?, ?)").run(
+      name,
+      Number(max.n) + 1,
+    );
+    db.prepare(
+      `insert into pending_credit_payment_methods (name, action, created_at) values (?, 'add', ?)
+       on conflict(name) do update set action = 'add', created_at = excluded.created_at`,
+    ).run(name, now);
+    db.exec("COMMIT");
+  } catch {
+    db.exec("ROLLBACK");
+    return { ok: false, error: "Could not save the payment method." };
+  }
+  return { ok: true, data: name };
+}
+
+export function removeCreditPaymentMethodLocal(
+  rawName: string,
+): CreditActionResult<null> {
+  const name = rawName.trim();
+  if (!name) return { ok: false, error: "Missing payment method." };
+  const count = (
+    db.prepare("select count(*) as n from credit_payment_methods").get() as { n: number }
+  ).n;
+  if (Number(count) <= 1) {
+    return { ok: false, error: "Keep at least one payment method." };
+  }
+  const row = db
+    .prepare("select name from credit_payment_methods where lower(name) = lower(?)")
+    .get(name) as { name: string } | undefined;
+  if (!row) return { ok: false, error: "Payment method not found." };
+  db.exec("BEGIN");
+  try {
+    db.prepare("delete from credit_payment_methods where name = ?").run(row.name);
+    // Always queue a remove (even if an add was still pending): the add may
+    // already be in flight to the server, and removing an unknown method is
+    // harmless server-side.
+    db.prepare(
+      `insert into pending_credit_payment_methods (name, action, created_at) values (?, 'remove', ?)
+       on conflict(name) do update set action = 'remove', created_at = excluded.created_at`,
+    ).run(row.name, new Date().toISOString());
+    db.exec("COMMIT");
+  } catch {
+    db.exec("ROLLBACK");
+    return { ok: false, error: "Could not remove the payment method." };
+  }
+  return { ok: true, data: null };
+}
+
+export function pendingCreditPaymentMethodOps(): {
+  added: string[];
+  removed: string[];
+} {
+  const rows = db
+    .prepare("select name, action from pending_credit_payment_methods order by created_at asc")
+    .all() as { name: string; action: string }[];
+  return {
+    added: rows.filter((row) => row.action === "add").map((row) => row.name),
+    removed: rows.filter((row) => row.action === "remove").map((row) => row.name),
+  };
+}
+
+export function clearSentCreditPaymentMethodOps(added: string[], removed: string[]) {
+  const statement = db.prepare(
+    "delete from pending_credit_payment_methods where name = ? and action = ?",
+  );
+  for (const name of added) statement.run(name, "add");
+  for (const name of removed) statement.run(name, "remove");
+}
+
 export function createExpense(
   input: ExpenseInput,
   worker: string,
@@ -1245,9 +1360,10 @@ export function recordCreditPayment(
     Number.parseInt(String(input?.amount ?? "").replace(/[^\d]/g, ""), 10) || 0,
   );
   if (amount <= 0) return { ok: false, error: "Enter an amount above zero." };
-  const method = (CREDIT_PAYMENT_METHODS as readonly string[]).includes(String(input?.method ?? ""))
-    ? String(input.method)
-    : "Cash";
+  const methods = listCreditPaymentMethods();
+  const requestedMethod = String(input?.method ?? "").trim().toLowerCase();
+  const method =
+    methods.find((name) => name.toLowerCase() === requestedMethod) ?? methods[0] ?? "Cash";
   const note = String(input?.note ?? "").trim().slice(0, 300);
   const requestedRefs = (Array.isArray(input?.itemRefs) ? input.itemRefs : [])
     .map((ref) => String(ref).trim())
@@ -1542,6 +1658,7 @@ export function hasPendingChanges(): boolean {
     "pending_credit_payments",
     "pending_credit_account_archives",
     "pending_expense_categories",
+    "pending_credit_payment_methods",
   ];
   let total = 0;
   for (const source of tables) {
@@ -1664,6 +1781,7 @@ export function applySnapshot(
     orders?: ServerOrder[];
     expenses?: ServerExpense[];
     expenseCategories?: string[];
+    creditPaymentMethods?: string[];
     credit?: {
       accounts: ServerCreditAccount[];
       invoices: ServerCreditInvoice[];
@@ -1682,6 +1800,8 @@ export function applySnapshot(
     creditArchiveIds?: string[];
     expenseCategoryAdds?: string[];
     expenseCategoryRemoves?: string[];
+    creditPaymentMethodAdds?: string[];
+    creditPaymentMethodRemoves?: string[];
   },
 ) {
   const now = new Date().toISOString();
@@ -1693,6 +1813,8 @@ export function applySnapshot(
   const sentCreditArchiveSet = new Set(sent.creditArchiveIds ?? []);
   const sentExpenseCategoryAddSet = new Set(sent.expenseCategoryAdds ?? []);
   const sentExpenseCategoryRemoveSet = new Set(sent.expenseCategoryRemoves ?? []);
+  const sentCreditMethodAddSet = new Set(sent.creditPaymentMethodAdds ?? []);
+  const sentCreditMethodRemoveSet = new Set(sent.creditPaymentMethodRemoves ?? []);
   db.exec("BEGIN");
   try {
     // Local edits created/changed while this sync was in flight must survive
@@ -1793,6 +1915,33 @@ export function applySnapshot(
         }
       }
       clearSentExpenseCategoryOps([...sentExpenseCategoryAddSet], [...sentExpenseCategoryRemoveSet]);
+    }
+
+    if (
+      Array.isArray(snapshot.creditPaymentMethods) &&
+      snapshot.creditPaymentMethods.length > 0
+    ) {
+      db.prepare("delete from credit_payment_methods").run();
+      const insertCreditMethod = db.prepare(
+        "insert or replace into credit_payment_methods (name, position) values (?, ?)",
+      );
+      snapshot.creditPaymentMethods.forEach((name, index) =>
+        insertCreditMethod.run(name, index + 1),
+      );
+      const pendingMethodOps = db
+        .prepare("select name, action from pending_credit_payment_methods")
+        .all() as { name: string; action: string }[];
+      for (const op of pendingMethodOps) {
+        if (op.action === "add" && !sentCreditMethodAddSet.has(op.name)) {
+          insertCreditMethod.run(op.name, 1000);
+        } else if (op.action === "remove" && !sentCreditMethodRemoveSet.has(op.name)) {
+          db.prepare("delete from credit_payment_methods where name = ?").run(op.name);
+        }
+      }
+      clearSentCreditPaymentMethodOps(
+        [...sentCreditMethodAddSet],
+        [...sentCreditMethodRemoveSet],
+      );
     }
 
     // Replace local caches for expenses and credit, then re-apply anything

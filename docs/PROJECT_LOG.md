@@ -4,6 +4,69 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-19 — Credit payment methods (dashboard + desktop), Credit layout & summary order, desktop collection browsers for Record sale/Products, equal-height panels (v2.5.0)
+
+- **Credit payment methods (data + sync):** new Prisma `CreditPaymentMethod` table (name PK, position,
+  createdAt; `prisma db push` applied). New `src/lib/credit-payment-methods.ts`:
+  `ensureCreditPaymentMethods` seeds defaults Cash / Card / Online transfer / Bank transfer,
+  `getCreditPaymentMethods` / `getCreditPaymentMethodNames`, `addCreditPaymentMethod` (2–40 chars,
+  case-insensitive duplicate check), `removeCreditPaymentMethod` (keeps at least one; past payments
+  keep their method label), `pickCreditPaymentMethod(methods, raw)` canonical/fallback. Owner server
+  actions `ownerAddCreditPaymentMethodAction` / `ownerRemoveCreditPaymentMethodAction`;
+  `ownerRecordCreditPaymentAction` validates against active methods. Sync API snapshot now returns
+  `creditPaymentMethods`, accepts `newCreditPaymentMethods` (processed before payments) and
+  `removedCreditPaymentMethods` (processed after payments), and resolves payment methods against
+  the active DB list.
+- **Dashboard Credit page:** summary boxes **Outstanding / Credit given / Received** now sit above
+  the live search bar (page-level boxes; panel no longer duplicates them in standalone mode);
+  search stays above accounts. Record payment method `<select>` replaced by `CreditMethodPicker`
+  (searchable dropdown, trash icon on every method, inline “Add “…” as new method” when no exact
+  match, updates selected hidden input, refresh after add/remove; per-account aria-label).
+- **Desktop Credit page:** replaced static select with `PaymentMethodPicker` component backed by new
+  local SQLite tables `credit_payment_methods` / `pending_credit_payment_methods` (functions
+  `listCreditPaymentMethods`, `addCreditPaymentMethodLocal`, `removeCreditPaymentMethodLocal`,
+  `pendingCreditPaymentMethodOps`, `clearSentCreditPaymentMethodOps`), IPC `credit:paymentMethods`,
+  `credit:addPaymentMethod`, `credit:removePaymentMethod`, preload + shared `EcdApi.credit` methods.
+  `recordCreditPayment` validates against local methods (falls back to first). Sync pushes method
+  add/remove ops and applies snapshot `creditPaymentMethods`; `hasPendingChanges` includes pending
+  methods. Remove always queues a remove op so an in-flight add followed immediately by a remove
+  still syncs the deletion. Layout: top grid left **Active accounts** card stretches (`flex`,
+  `lg:items-stretch`) to the bottom of the right column (**account header card + Record payment
+  received** card); **Credit invoices** and **Payments received** moved below the grid as full-width
+  cards.
+- **Desktop Record sale:** Choose products is now **Browse collections & products** grouped by
+  collection (expandable controlled `<details>`, 5 groups collapsed by default, in-stock product rows
+  add to cart) with live search auto-expanding matching groups. Choose products and This sale cards
+  share `lg:h-[calc(100vh-16rem)] lg:min-h-[31rem] lg:max-h-[46rem]` with internal scrolling
+  (mobile max-heights); cart/footer fixed. Recent shop sales card header fixed with scrollable
+  `max-h-80 overflow-y-auto` list showing all orders (no 8-row cap). LiveSearch suggestions now include
+  collection names and search matches collection names/slugs.
+- **Desktop Products:** replaced filter chips + paginated table + separate expandable panel with one
+  **Browse collections & products** browser matching dashboard Stock: expandable collection groups
+  (controlled, hidden if empty, Uncategorised group when needed), real product rows (image, name,
+  SKU/slug, price, published/draft, dirty dot, stock switch, Edit button opening ProductModal);
+  live search suggestions include collections + products + SKUs; search auto-expands matching groups,
+  clearing collapses; all products loaded via local API (`pageSize: 500`).
+- **Verified locally (web Chromium + desktop Electron; real data untouched):** dashboard Credit
+  boxes above search (values `₨ 350 / ₨ 2,730 / ₨ 2,380`, all box bottoms < search top < accounts),
+  picker defaults 4, add “V14 Test Method” → selected/hidden value → trash delete → fallback Cash,
+  DB back to 4 defaults; live search matches-only unchanged, console errors none. Desktop:
+  Credit layout bounds (accounts `top 312/bottom 809` = payment card bottom 809; header top 312;
+  invoices/payments width 1039 full width), method picker defaults/trash/add, custom “V14 Desk”
+  synced to server, payment 100 recorded with method V14 Desk + 1 allocation, removed via trash and
+  server returned to 4 defaults; temp method add/remove sync; Record sale 5 collapsed groups,
+  matches-only search, auto-expanded 2 groups containing Pink Tower, cards equal height 563px
+  before/after add, Recent shop sales `overflow-y: auto; max-height: 320px` with fixed header;
+  Products 5 groups, old chips/table gone, search “toys” suggestions (collection + 3 products),
+  auto-expanded groups with 6 stock switches + 6 Edit buttons, clear collapses, manual expand works,
+  Edit modal opens/Escape closes; Expenses + Owner Pricing live search regressions pass; desktop
+  page/console errors none; DB `[52,5,1,1,1,6,2,4]`.
+- **Desktop installer v2.5.0** built (`desktop/release/ECD World Manager Setup 2.5.0.exe`, 124.2 MB,
+  SYNC_KEY embedded, asar contains new collection browser + PaymentMethodPicker); old 2.4.1 installer
+  removed.
+
+---
+
 ## 2026-12-19 — Expense category picker; unified Team accounts filter; matches-only live dropdowns across dashboard/shop/desktop (v2.4.1)
 
 - **Expense category picker:** new `ExpenseCategoryPicker` server-action client combobox replaces the

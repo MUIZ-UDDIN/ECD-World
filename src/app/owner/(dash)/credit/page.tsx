@@ -1,6 +1,8 @@
 import { OwnerCreditPanel } from "@/components/owner/owner-credit-panel";
 import { OwnerLiveSearch } from "@/components/owner/owner-live-search";
 import { ExportLink } from "@/components/owner/ui";
+import { getCreditPaymentMethods } from "@/lib/credit-payment-methods";
+import { formatPrice } from "@/lib/owner-format";
 import { getOwnerCredit } from "@/lib/owner-stats";
 
 export const dynamic = "force-dynamic";
@@ -11,7 +13,10 @@ export default async function OwnerCreditPage({
   searchParams: Promise<{ q?: string }>;
 }) {
   const { q = "" } = await searchParams;
-  const data = await getOwnerCredit({ q });
+  const [data, paymentMethods] = await Promise.all([
+    getOwnerCredit({ q }),
+    getCreditPaymentMethods(),
+  ]);
 
   return (
     <div>
@@ -33,7 +38,34 @@ export default async function OwnerCreditPage({
         <ExportLink href="/api/owner/export?type=credit" />
       </div>
 
-      <div className="mt-5 flex gap-2">
+      <div className="mt-5 grid grid-cols-1 gap-2 text-center sm:grid-cols-3 sm:gap-3">
+        <div className="rounded-2xl border border-line bg-white/70 px-3 py-3">
+          <p className="text-[0.6rem] font-semibold tracking-[0.12em] text-muted uppercase">
+            Outstanding
+          </p>
+          <p className="mt-1 font-display text-xl text-clay sm:text-2xl">
+            {formatPrice(data.totals.outstanding)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-line bg-white/70 px-3 py-3">
+          <p className="text-[0.6rem] font-semibold tracking-[0.12em] text-muted uppercase">
+            Credit given
+          </p>
+          <p className="mt-1 font-display text-xl text-forest sm:text-2xl">
+            {formatPrice(data.totals.invoiced)}
+          </p>
+        </div>
+        <div className="rounded-2xl border border-line bg-white/70 px-3 py-3">
+          <p className="text-[0.6rem] font-semibold tracking-[0.12em] text-muted uppercase">
+            Received
+          </p>
+          <p className="mt-1 font-display text-xl text-pine sm:text-2xl">
+            {formatPrice(data.totals.paid)}
+          </p>
+        </div>
+      </div>
+
+      <div className="mt-4 flex gap-2">
         <OwnerLiveSearch
           basePath="/owner/credit"
           initialQuery={q}
@@ -46,6 +78,7 @@ export default async function OwnerCreditPage({
         <OwnerCreditPanel
           accounts={data.accounts}
           totals={data.totals}
+          paymentMethods={paymentMethods.map((method) => method.name)}
           standalone
           emptyText={
             q

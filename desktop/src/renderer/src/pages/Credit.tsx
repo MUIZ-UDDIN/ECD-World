@@ -13,7 +13,6 @@ import {
   X,
 } from "lucide-react";
 import {
-  CREDIT_PAYMENT_METHODS,
   type CreditAccount,
   type CreditData,
   type CreditInvoice,
@@ -27,10 +26,10 @@ import {
   Input,
   Modal,
   PageHeader,
-  Select,
   Spinner,
   Textarea,
 } from "../components/ui";
+import { PaymentMethodPicker } from "../components/PaymentMethodPicker";
 import { LiveSearch, type LiveSearchSuggestion } from "../components/LiveSearch";
 import { cn, formatDateTime, formatPrice, imageUrl } from "../lib/format";
 
@@ -138,7 +137,7 @@ export default function Credit({
 
   const [selectedItemRefs, setSelectedItemRefs] = useState<string[]>([]);
   const [payAmount, setPayAmount] = useState("");
-  const [payMethod, setPayMethod] = useState<string>(CREDIT_PAYMENT_METHODS[0]);
+  const [payMethod, setPayMethod] = useState<string>("");
   const [payNote, setPayNote] = useState("");
   const [payError, setPayError] = useState<string | null>(null);
   const [payBusy, setPayBusy] = useState(false);
@@ -573,8 +572,8 @@ export default function Credit({
         </Card>
       </div>
 
-      <div className="mt-5 grid gap-5 lg:grid-cols-[21rem_1fr]">
-        <Card className="h-fit overflow-hidden">
+      <div className="mt-5 grid gap-5 lg:grid-cols-[21rem_1fr] lg:items-stretch">
+        <Card className="flex min-h-0 flex-col overflow-hidden">
           <div className="border-b border-line px-4 py-3.5">
             <div className="flex items-center justify-between">
               <h2 className="text-[0.7rem] font-semibold tracking-[0.14em] text-muted uppercase">
@@ -612,7 +611,7 @@ export default function Credit({
               )}
             </div>
           ) : (
-            <ul className="max-h-[30rem] divide-y divide-line overflow-y-auto">
+            <ul className="max-h-[34rem] min-h-0 flex-1 divide-y divide-line overflow-y-auto">
               {filteredAccounts.map((account) => {
                 const active = selectedAccount?.id === account.id;
                 return (
@@ -748,18 +747,12 @@ export default function Credit({
                   placeholder="Amount (PKR)"
                   className="py-2 text-[0.8rem]"
                 />
-                <Select
-                  aria-label="Payment method"
+                <PaymentMethodPicker
                   value={payMethod}
-                  onChange={(event) => setPayMethod(event.target.value)}
-                  className="py-2 text-[0.8rem]"
-                >
-                  {CREDIT_PAYMENT_METHODS.map((method) => (
-                    <option key={method} value={method}>
-                      {method}
-                    </option>
-                  ))}
-                </Select>
+                  onChange={setPayMethod}
+                  refreshKey={refreshKey}
+                  onMutated={onSync}
+                />
                 <Input
                   aria-label="Payment note"
                   value={payNote}
@@ -856,7 +849,24 @@ export default function Credit({
                 </p>
               )}
             </Card>
+          </div>
+        ) : (
+          <Card className="flex flex-col items-center justify-center px-6 py-16 text-center">
+            <Wallet className="size-10 text-muted/40" aria-hidden />
+            <p className="mt-3 font-display text-xl text-forest">No active credit account selected</p>
+            <p className="mt-1 max-w-sm text-[0.8rem] leading-relaxed text-muted">
+              Add a company, school or regular customer to start giving goods on credit and printing
+              slips.
+            </p>
+            <Button className="mt-4" onClick={() => setAccountOpen(true)}>
+              <UserPlus className="size-4" /> New account
+            </Button>
+          </Card>
+        )}
+      </div>
 
+      {selectedAccount && (
+        <div className="mt-5 space-y-4">
             <Card className="overflow-hidden">
               <div className="border-b border-line px-5 py-3.5">
                 <h2 className="text-[0.7rem] font-semibold tracking-[0.14em] text-muted uppercase">
@@ -1010,21 +1020,8 @@ export default function Credit({
                 </ul>
               )}
             </Card>
-          </div>
-        ) : (
-          <Card className="flex flex-col items-center justify-center px-6 py-16 text-center">
-            <Wallet className="size-10 text-muted/40" aria-hidden />
-            <p className="mt-3 font-display text-xl text-forest">No active credit account selected</p>
-            <p className="mt-1 max-w-sm text-[0.8rem] leading-relaxed text-muted">
-              Add a company, school or regular customer to start giving goods on credit and printing
-              slips.
-            </p>
-            <Button className="mt-4" onClick={() => setAccountOpen(true)}>
-              <UserPlus className="size-4" /> New account
-            </Button>
-          </Card>
-        )}
-      </div>
+        </div>
+      )}
 
       {/* New account modal */}
       <Modal

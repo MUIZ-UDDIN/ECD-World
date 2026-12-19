@@ -350,6 +350,9 @@ export type EcdApi = {
     createInvoice: (input: CreditInvoiceInput) => Promise<CreditActionResult<CreditInvoice>>;
     recordPayment: (input: CreditPaymentInput) => Promise<CreditActionResult<CreditPayment>>;
     archiveAccount: (args: { accountId: string; archived?: boolean }) => Promise<CreditActionResult<null>>;
+    paymentMethods: () => Promise<string[]>;
+    addPaymentMethod: (name: string) => Promise<CreditActionResult<string>>;
+    removePaymentMethod: (name: string) => Promise<CreditActionResult<null>>;
   };
   printPage: () => Promise<{ ok: boolean; error?: string }>;
   uploadImage: (args: { name: string; type: string; base64: string }) => Promise<{ url: string }>;

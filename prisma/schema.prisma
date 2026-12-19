@@ -213,6 +213,13 @@ model ExpenseCategory {
   createdAt DateTime @default(now())
 }
 
+/// Payment methods offered when settling credit accounts (searchable, add/remove).
+model CreditPaymentMethod {
+  name      String   @id
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
 /// Business/school/person who buys on credit and settles later.
 model CreditAccount {
   id          String          @id @default(cuid())
