@@ -30,6 +30,32 @@ export async function staffLogin(
   }
 }
 
+export async function ownerLogin(
+  email: string,
+  password: string,
+): Promise<{ ok: true; session: { token: string; email: string } } | { ok: false; error: string }> {
+  const { serverUrl } = getSettings();
+  try {
+    const response = await fetch(`${serverUrl.replace(/\/+$/, "")}/api/owner/desktop-login`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ email, password }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const data = (await response.json().catch(() => ({}))) as {
+      ok?: boolean;
+      token?: string;
+      error?: string;
+    };
+    if (!response.ok || !data.ok || !data.token) {
+      return { ok: false, error: data.error ?? "Those details don't match the owner account." };
+    }
+    return { ok: true, session: { token: data.token, email } };
+  } catch {
+    return { ok: false, error: "Could not reach the website. Check your internet connection." };
+  }
+}
+
 export async function staffHeartbeat(token: string): Promise<{ ok: boolean; disabled?: boolean }> {
   const { serverUrl } = getSettings();
   try {

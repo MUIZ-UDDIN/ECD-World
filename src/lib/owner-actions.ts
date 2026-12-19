@@ -18,6 +18,7 @@ import {
   loginGuardKey,
   recordLoginFailure,
 } from "@/lib/login-guard";
+import { parseCreditPaymentMethod, parseExpenseCategory, parseRupees } from "@/lib/ledger";
 
 export type OwnerLoginState = { error?: string } | null;
 
@@ -136,5 +137,71 @@ export async function ownerUpdateOrderAction(formData: FormData) {
     },
   });
 
+  revalidatePath("/owner", "layout");
+}
+
+/* --------------------------------------------------------------- expenses --- */
+
+export async function ownerAddExpenseAction(formData: FormData) {
+  await requireOwner();
+  const category = parseExpenseCategory(formData.get("category"));
+  const amount = parseRupees(formData.get("amount"));
+  const description = String(formData.get("description") ?? "").trim().slice(0, 300);
+  if (!category || !amount) return;
+  const expense = await prisma.expense.create({
+    data: { category, amount, description, worker: "Owner" },
+    select: { id: true },
+  });
+  await prisma.activityLog.create({
+    data: {
+      worker: "Owner",
+      action: "expense.created",
+      entity: "expense",
+      entityId: expense.id,
+      summary: `Expense · ${category} · PKR ${amount.toLocaleString("en-PK")}${
+        description ? ` · ${description}` : ""
+      }`.slice(0, 300),
+      read: true,
+    },
+  });
+  revalidatePath("/owner", "layout");
+}
+
+export async function ownerDeleteExpenseAction(formData: FormData) {
+  await requireOwner();
+  const id = String(formData.get("id") ?? "").trim();
+  if (!id) return;
+  await prisma.expense.deleteMany({ where: { id } });
+  revalidatePath("/owner", "layout");
+}
+
+/* ----------------------------------------------------------------- credit --- */
+
+export async function ownerRecordCreditPaymentAction(formData: FormData) {
+  await requireOwner();
+  const accountId = String(formData.get("accountId") ?? "").trim();
+  const amount = parseRupees(formData.get("amount"));
+  const method = parseCreditPaymentMethod(formData.get("method")) ?? "Cash";
+  const note = String(formData.get("note") ?? "").trim().slice(0, 300);
+  if (!accountId || !amount) return;
+  const account = await prisma.creditAccount.findUnique({
+    where: { id: accountId },
+    select: { id: true, name: true },
+  });
+  if (!account) return;
+  const payment = await prisma.creditPayment.create({
+    data: { accountId: account.id, amount, method, note, worker: "Owner" },
+    select: { id: true },
+  });
+  await prisma.activityLog.create({
+    data: {
+      worker: "Owner",
+      action: "credit.payment.received",
+      entity: "creditPayment",
+      entityId: payment.id,
+      summary: `Payment received · ${account.name} · PKR ${amount.toLocaleString("en-PK")} · ${method}`.slice(0, 300),
+      read: true,
+    },
+  });
   revalidatePath("/owner", "layout");
 }

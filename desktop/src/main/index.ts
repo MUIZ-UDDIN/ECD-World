@@ -2,6 +2,10 @@ import { app, BrowserWindow, ipcMain, shell } from "electron";
 import path from "node:path";
 import {
   ORDER_STATUSES,
+  createCategory,
+  createCreditAccount,
+  createCreditInvoice,
+  createExpense,
   deleteProduct,
   getCategories,
   getDbPath,
@@ -11,17 +15,27 @@ import {
   getSettings,
   hasPendingChanges,
   initDb,
+  listCreditData,
+  listExpenses,
   listOrders,
   listProducts,
   prepareLocalSale,
+  recordCreditPayment,
   saveProduct,
+  saveProductPricing,
   setOrderStatus,
   setProductStock,
   setSetting,
+  suggestSku,
 } from "./db";
 import { checkForChanges, runSync, setStaffToken, uploadImage } from "./sync";
-import { staffHeartbeat, staffLogin, staffLogout } from "./staff";
+import { ownerLogin, staffHeartbeat, staffLogin, staffLogout } from "./staff";
 import type {
+  AuthRole,
+  CreditAccountInput,
+  CreditInvoiceInput,
+  CreditPaymentInput,
+  ExpenseInput,
   OrderStatus,
   ProductInput,
   SaleInput,
@@ -40,6 +54,7 @@ let syncChain: Promise<void> = Promise.resolve();
 
 // In-memory session: cleared on every launch, sign-out or when the owner disables the account.
 let currentStaff: Staff | null = null;
+let currentRole: AuthRole | null = null;
 let staffToken = "";
 let heartbeatTimer: NodeJS.Timeout | null = null;
 
@@ -55,6 +70,21 @@ function guard() {
   if (!currentStaff) {
     throw new Error("Not authorised for this action.");
   }
+}
+
+function guardOwner() {
+  guard();
+  if (currentRole !== "owner") {
+    throw new Error("Only the owner can edit cost and profit.");
+  }
+}
+
+function isOwner() {
+  return currentRole === "owner";
+}
+
+function currentWorkerName() {
+  return currentRole === "owner" ? "Owner" : currentStaff?.name ?? "Product manager";
 }
 
 /** Cost prices are never exposed to the product manager; existing value is preserved on save. */
@@ -76,7 +106,7 @@ function performSync(): Promise<SyncResult> {
   const run = async (): Promise<SyncResult> => {
     try {
       const worker = workerName();
-      const staffId = currentStaff?.id ?? "";
+      const staffId = currentRole === "staff" ? currentStaff?.id ?? "" : "";
       const saleResults: SyncSaleResult[] = [];
       let result = await runSync(worker, staffId);
       if (result.saleResults) saleResults.push(...result.saleResults);
@@ -161,7 +191,7 @@ function stopHeartbeat() {
 }
 
 async function heartbeatTick() {
-  if (!currentStaff || !staffToken) return;
+  if (!currentStaff || !staffToken || currentRole !== "staff") return;
   const result = await staffHeartbeat(staffToken);
   if (result.disabled) {
     forceSignOut("Your account was disabled by the owner.");
@@ -170,18 +200,21 @@ async function heartbeatTick() {
 
 function startHeartbeat() {
   stopHeartbeat();
+  if (currentRole !== "staff") return;
   void heartbeatTick();
   heartbeatTimer = setInterval(() => void heartbeatTick(), 20_000);
 }
 
 function forceSignOut(reason: string) {
   const token = staffToken;
+  const role = currentRole;
   stopHeartbeat();
   stopWatcher();
   currentStaff = null;
+  currentRole = null;
   staffToken = "";
   setStaffToken("");
-  if (token) void staffLogout(token);
+  if (token && role === "staff") void staffLogout(token);
   notify("auth:signed-out", { reason });
 }
 
@@ -273,33 +306,62 @@ function registerIpc() {
 
   /* ----------------------------------------------------------------- auth --- */
 
-  ipcMain.handle("auth:status", () => ({ signedIn: Boolean(currentStaff), staff: currentStaff }));
+  ipcMain.handle("auth:status", () => ({
+    signedIn: Boolean(currentStaff),
+    role: currentRole,
+    staff: currentStaff,
+  }));
 
-  ipcMain.handle("auth:login", async (_event, args: { username?: string; password?: string }) => {
-    const username = String(args?.username ?? "").trim().toLowerCase();
-    const password = String(args?.password ?? "");
-    if (!username || !password) {
-      return { ok: false, error: "Enter your username and password." };
-    }
-    const result = await staffLogin(username, password);
-    if (!result.ok) return { ok: false, error: result.error };
-    currentStaff = result.session.staff;
-    staffToken = result.session.token;
-    setStaffToken(staffToken);
-    setSetting("workerName", currentStaff.name);
-    startHeartbeat();
-    scheduleAutoSync(300);
-    return { ok: true, staff: currentStaff };
-  });
+  ipcMain.handle(
+    "auth:login",
+    async (_event, args: { username?: string; password?: string; role?: AuthRole }) => {
+      const role: AuthRole = args?.role === "owner" ? "owner" : "staff";
+      const password = String(args?.password ?? "");
+
+      if (role === "owner") {
+        const email = String(args?.username ?? "").trim();
+        if (!email || !password) {
+          return { ok: false, error: "Enter the owner email and password." };
+        }
+        const result = await ownerLogin(email, password);
+        if (!result.ok) return { ok: false, error: result.error };
+        currentRole = "owner";
+        currentStaff = { id: "owner", name: "Owner", username: "owner" };
+        staffToken = result.session.token;
+        setStaffToken(staffToken);
+        setSetting("workerName", "Owner");
+        stopHeartbeat();
+        scheduleAutoSync(300);
+        return { ok: true, staff: currentStaff, role: "owner" };
+      }
+
+      const username = String(args?.username ?? "").trim().toLowerCase();
+      if (!username || !password) {
+        return { ok: false, error: "Enter your username and password." };
+      }
+      const result = await staffLogin(username, password);
+      if (!result.ok) return { ok: false, error: result.error };
+      currentRole = "staff";
+      currentStaff = result.session.staff;
+      staffToken = result.session.token;
+      setStaffToken(staffToken);
+      setSetting("workerName", currentStaff.name);
+      startHeartbeat();
+      scheduleAutoSync(300);
+      return { ok: true, staff: currentStaff, role: "staff" };
+    },
+  );
 
   ipcMain.handle("auth:logout", () => {
     const token = staffToken;
+    const role = currentRole;
     stopHeartbeat();
     stopWatcher();
     currentStaff = null;
+    currentRole = null;
     staffToken = "";
     setStaffToken("");
-    if (token) void staffLogout(token);
+    if (token && role === "staff") void staffLogout(token);
   });
 
   /* -------------------------------------------------------------- settings --- */
@@ -318,13 +380,17 @@ function registerIpc() {
   ipcMain.handle("products:list", (_event, args) => {
     guard();
     const result = listProducts(args ?? {});
-    return { ...result, items: result.items.map(stripCost) };
+    return {
+      ...result,
+      items: isOwner() ? result.items : result.items.map(stripCost),
+    };
   });
 
   ipcMain.handle("products:get", (_event, slug: string) => {
     guard();
     const product = getProduct(slug);
-    return product ? stripCost(product) : null;
+    if (!product) return null;
+    return isOwner() ? product : stripCost(product);
   });
 
   ipcMain.handle("products:save", (_event, product: ProductInput) => {
@@ -332,7 +398,13 @@ function registerIpc() {
     const existing =
       getProduct(product.slug) ??
       (product.originalSlug ? getProduct(product.originalSlug) : null);
-    return saveProduct({ ...product, costPrice: existing ? existing.costPrice : null });
+    // Staff devices never set cost prices; the owner desktop mode can.
+    const costPrice = isOwner()
+      ? product.costPrice ?? null
+      : existing
+        ? existing.costPrice
+        : null;
+    return saveProduct({ ...product, costPrice });
   });
 
   ipcMain.handle("products:delete", (_event, slug: string) => {
@@ -344,6 +416,30 @@ function registerIpc() {
     guard();
     setProductStock(args.slug, args.inStock);
   });
+
+  ipcMain.handle(
+    "products:suggestSku",
+    (_event, args: { name?: string; excludeSlug?: string }) => {
+      guard();
+      return suggestSku(String(args?.name ?? ""), String(args?.excludeSlug ?? ""));
+    },
+  );
+
+  ipcMain.handle(
+    "products:savePricing",
+    (_event, args: { slug?: string; price?: number | null; costPrice?: number | null }) => {
+      guardOwner();
+      const slug = String(args?.slug ?? "");
+      if (!slug) throw new Error("Product not found.");
+      const price = args?.price === null || args?.price === undefined ? null : Number(args.price);
+      const costPrice =
+        args?.costPrice === null || args?.costPrice === undefined ? null : Number(args.costPrice);
+      if ((price !== null && !Number.isFinite(price)) || (costPrice !== null && !Number.isFinite(costPrice))) {
+        throw new Error("Enter valid prices.");
+      }
+      return saveProductPricing(slug, price, costPrice);
+    },
+  );
 
   /* ---------------------------------------------------------------- orders --- */
 
@@ -370,6 +466,60 @@ function registerIpc() {
   ipcMain.handle("categories:list", () => {
     guard();
     return getCategories();
+  });
+
+  ipcMain.handle("categories:create", (_event, args: { name?: string; blurb?: string }) => {
+    guard();
+    return createCategory(String(args?.name ?? ""), String(args?.blurb ?? ""));
+  });
+
+  /* -------------------------------------------------------------- expenses --- */
+
+  ipcMain.handle("expenses:list", () => {
+    guard();
+    return listExpenses();
+  });
+
+  ipcMain.handle("expenses:create", (_event, input: ExpenseInput) => {
+    guard();
+    return createExpense(input ?? { category: "", amount: 0 }, currentWorkerName());
+  });
+
+  /* ---------------------------------------------------------------- credit --- */
+
+  ipcMain.handle("credit:list", () => {
+    guard();
+    return listCreditData();
+  });
+
+  ipcMain.handle("credit:createAccount", (_event, input: CreditAccountInput) => {
+    guard();
+    return createCreditAccount(input ?? { name: "" });
+  });
+
+  ipcMain.handle("credit:createInvoice", (_event, input: CreditInvoiceInput) => {
+    guard();
+    return createCreditInvoice(
+      input ?? { accountId: "", items: [] },
+      currentWorkerName(),
+    );
+  });
+
+  ipcMain.handle("credit:recordPayment", (_event, input: CreditPaymentInput) => {
+    guard();
+    return recordCreditPayment(
+      input ?? { accountId: "", amount: 0, method: "Cash" },
+      currentWorkerName(),
+    );
+  });
+
+  ipcMain.handle("app:print", (event) => {
+    guard();
+    return new Promise<{ ok: boolean; error?: string }>((resolve) => {
+      event.sender.print({ silent: false, printBackground: true }, (success, failureReason) => {
+        resolve(success ? { ok: true } : { ok: false, error: failureReason });
+      });
+    });
   });
 
   ipcMain.handle("image:upload", (_event, args: { name: string; type: string; base64: string }) => {

@@ -5,24 +5,36 @@ import {
   ClipboardList,
   LogOut,
   Package,
+  PiggyBank,
+  Receipt,
   RefreshCw,
   ShoppingCart,
+  Wallet,
 } from "lucide-react";
 import logo from "./assets/logo.png";
-import type { AuthStatus, Settings, Staff, SyncResult } from "../../shared/types";
+import type { AuthRole, AuthStatus, Settings, Staff, SyncResult } from "../../shared/types";
 import Sales from "./pages/Sales";
 import Orders from "./pages/Orders";
+import Credit from "./pages/Credit";
+import Expenses from "./pages/Expenses";
 import Products from "./pages/Products";
+import OwnerPricing from "./pages/OwnerPricing";
 import { LoginScreen } from "./components/AuthScreens";
 import { Spinner } from "./components/ui";
 import { cn, timeAgo } from "./lib/format";
 
-type Page = "sales" | "orders" | "products";
+type Page = "sales" | "orders" | "credit" | "expenses" | "products" | "ownerPricing";
 
-const NAV: { id: Page; label: string; icon: typeof ShoppingCart }[] = [
+const STAFF_NAV: { id: Page; label: string; icon: typeof ShoppingCart }[] = [
   { id: "sales", label: "Record sale", icon: ShoppingCart },
   { id: "orders", label: "Orders", icon: ClipboardList },
+  { id: "credit", label: "Credit", icon: Wallet },
+  { id: "expenses", label: "Expenses", icon: Receipt },
   { id: "products", label: "Products", icon: Package },
+];
+
+const OWNER_NAV: { id: Page; label: string; icon: typeof ShoppingCart }[] = [
+  { id: "ownerPricing", label: "Pricing & profit", icon: PiggyBank },
 ];
 
 const DEFAULT_URL = "https://ecd-world.vercel.app";
@@ -63,8 +75,9 @@ export default function App() {
       setRefreshKey((key) => key + 1);
       if (result.ok) {
         const failedSale = result.saleResults?.find((item) => !item.ok);
-        if (failedSale?.error) {
-          showToast(`Sale not recorded: ${failedSale.error}`, "err");
+        const problem = failedSale?.error ?? result.errors?.[0];
+        if (problem) {
+          showToast(problem, "err");
         } else {
           showToast(
             result.pushed > 0
@@ -77,7 +90,7 @@ export default function App() {
       }
     });
     const offAuth = window.ecd.auth.onSignedOut((payload) => {
-      setAuth({ signedIn: false, staff: null });
+      setAuth({ signedIn: false, role: null, staff: null });
       setSyncing(false);
       setPage("sales");
       setAuthNotice(payload.reason ?? "You were signed out. Please sign in again.");
@@ -105,13 +118,14 @@ export default function App() {
     );
   }
 
-  if (!auth.signedIn || !auth.staff) {
+  if (!auth.signedIn || !auth.staff || !auth.role) {
     return (
       <LoginScreen
         notice={authNotice}
-        onLoggedIn={(staff: Staff) => {
+        onLoggedIn={(staff: Staff, role: AuthRole) => {
           setAuthNotice(null);
-          setAuth({ signedIn: true, staff });
+          setAuth({ signedIn: true, role, staff });
+          setPage(role === "owner" ? "ownerPricing" : "sales");
           void reloadSettings();
           setRefreshKey((key) => key + 1);
         }}
@@ -120,11 +134,13 @@ export default function App() {
   }
 
   const staff = auth.staff;
+  const role = auth.role;
   const serverUrl = settings?.serverUrl ?? DEFAULT_URL;
+  const nav = role === "owner" ? OWNER_NAV : STAFF_NAV;
 
   const signOut = async () => {
     await window.ecd.auth.logout();
-    setAuth({ signedIn: false, staff: null });
+    setAuth({ signedIn: false, role: null, staff: null });
     setAuthNotice(null);
     setPage("sales");
     void reloadSettings();
@@ -132,19 +148,19 @@ export default function App() {
 
   return (
     <div className="flex h-full">
-      <aside className="flex w-[236px] shrink-0 flex-col bg-forest text-cream">
+      <aside className="flex w-[236px] shrink-0 flex-col bg-forest text-cream print:hidden">
         <div className="flex items-center gap-2.5 px-5 py-5">
           <img src={logo} alt="" className="size-9 rounded-full object-cover" />
           <div>
             <p className="font-display text-lg leading-none tracking-[-0.02em] text-cream">ECD</p>
             <p className="mt-1 text-[0.48rem] font-semibold tracking-[0.22em] text-sage uppercase">
-              Product manager
+              {role === "owner" ? "Owner workspace" : "Product manager"}
             </p>
           </div>
         </div>
 
         <nav className="flex-1 space-y-1 px-3 py-2">
-          {NAV.map((item) => (
+          {nav.map((item) => (
             <button
               key={item.id}
               type="button"
@@ -163,9 +179,11 @@ export default function App() {
           <div className="px-3 pt-4">
             <p className="text-[0.68rem] leading-relaxed text-cream/45">
               Signed in as{" "}
-              <span className="font-medium text-cream/80">{staff.name}</span>
+              <span className="font-medium text-cream/80">{role === "owner" ? "Owner" : staff.name}</span>
               <br />
-              <span className="text-cream/35">@{staff.username}</span>
+              <span className="text-cream/35">
+                {role === "owner" ? "Owner access · cost & profit" : `@${staff.username}`}
+              </span>
             </p>
           </div>
         </nav>
@@ -210,36 +228,65 @@ export default function App() {
         </div>
       </aside>
 
-      <main className="h-full min-w-0 flex-1 overflow-y-auto bg-cream">
-        {page === "sales" && (
-          <Sales
-            refreshKey={refreshKey}
-            onToast={(message) => showToast(message)}
-            onSync={() => void syncNow()}
-          />
-        )}
-        {page === "orders" && (
-          <Orders
-            refreshKey={refreshKey}
-            onToast={(message) => showToast(message)}
-            onSync={() => void syncNow()}
-          />
-        )}
-        {page === "products" && (
-          <Products
+      <main className="h-full min-w-0 flex-1 overflow-y-auto bg-cream print:overflow-visible">
+        {role === "owner" && (
+          <OwnerPricing
             serverUrl={serverUrl}
             refreshKey={refreshKey}
-            onChanged={() => setRefreshKey((key) => key + 1)}
             onToast={(message) => showToast(message)}
             onSync={() => void syncNow()}
           />
+        )}
+        {role === "staff" && (
+          <>
+            {page === "sales" && (
+              <Sales
+                refreshKey={refreshKey}
+                onToast={(message) => showToast(message)}
+                onSync={() => void syncNow()}
+              />
+            )}
+            {page === "orders" && (
+              <Orders
+                refreshKey={refreshKey}
+                onToast={(message) => showToast(message)}
+                onSync={() => void syncNow()}
+              />
+            )}
+            {page === "credit" && (
+              <Credit
+                serverUrl={serverUrl}
+                refreshKey={refreshKey}
+                onChanged={() => setRefreshKey((key) => key + 1)}
+                onToast={(message) => showToast(message)}
+                onSync={() => void syncNow()}
+              />
+            )}
+            {page === "expenses" && (
+              <Expenses
+                refreshKey={refreshKey}
+                onChanged={() => setRefreshKey((key) => key + 1)}
+                onToast={(message) => showToast(message)}
+                onSync={() => void syncNow()}
+              />
+            )}
+            {page === "products" && (
+              <Products
+                serverUrl={serverUrl}
+                refreshKey={refreshKey}
+                onChanged={() => setRefreshKey((key) => key + 1)}
+                onToast={(message) => showToast(message)}
+                onSync={() => void syncNow()}
+              />
+            )}
+          </>
         )}
       </main>
 
       {toast && (
         <div
           className={cn(
-            "fixed right-6 bottom-6 z-[60] flex max-w-md items-start gap-2.5 rounded-2xl border px-4 py-3 text-[0.8rem] shadow-[0_18px_40px_-16px_rgba(27,58,44,0.4)]",
+            "fixed right-6 bottom-6 z-[60] flex max-w-md items-start gap-2.5 rounded-2xl border px-4 py-3 text-[0.8rem] shadow-[0_18px_40px_-16px_rgba(27,58,44,0.4)] print:hidden",
             toast.kind === "ok"
               ? "border-moss/30 bg-forest text-cream"
               : "border-clay/30 bg-cream text-clay",

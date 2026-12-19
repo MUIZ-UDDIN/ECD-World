@@ -34,6 +34,8 @@ const api: EcdApi = {
     save: (product) => ipcRenderer.invoke("products:save", product),
     remove: (slug) => ipcRenderer.invoke("products:delete", slug),
     setStock: (args) => ipcRenderer.invoke("products:setStock", args),
+    suggestSku: (args) => ipcRenderer.invoke("products:suggestSku", args),
+    savePricing: (args) => ipcRenderer.invoke("products:savePricing", args),
   },
 
   orders: {
@@ -46,6 +48,21 @@ const api: EcdApi = {
   },
 
   categories: () => ipcRenderer.invoke("categories:list"),
+  createCategory: (args) => ipcRenderer.invoke("categories:create", args),
+
+  expenses: {
+    list: () => ipcRenderer.invoke("expenses:list"),
+    create: (input) => ipcRenderer.invoke("expenses:create", input),
+  },
+
+  credit: {
+    list: () => ipcRenderer.invoke("credit:list"),
+    createAccount: (input) => ipcRenderer.invoke("credit:createAccount", input),
+    createInvoice: (input) => ipcRenderer.invoke("credit:createInvoice", input),
+    recordPayment: (input) => ipcRenderer.invoke("credit:recordPayment", input),
+  },
+
+  printPage: () => ipcRenderer.invoke("app:print"),
   uploadImage: (args) => ipcRenderer.invoke("image:upload", args),
 };
 

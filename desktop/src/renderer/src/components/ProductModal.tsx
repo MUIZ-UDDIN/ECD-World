@@ -1,5 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ImagePlus, Link2, Star, Trash2, Upload, X } from "lucide-react";
+import {
+  ArrowDown,
+  ArrowUp,
+  ImagePlus,
+  Link2,
+  Plus,
+  Search,
+  Star,
+  Trash2,
+  Upload,
+  X,
+} from "lucide-react";
 import type { Category, LocalProduct, ProductInput } from "../../../shared/types";
 import { Button, Card, Checkbox, Field, Input, Modal, Spinner, Textarea } from "./ui";
 import { cn, imageUrl, slugify } from "../lib/format";
@@ -89,6 +100,7 @@ export function ProductModal({
   showCost,
   onClose,
   onSaved,
+  onCategoryCreated,
 }: {
   open: boolean;
   product: LocalProduct | null;
@@ -98,11 +110,22 @@ export function ProductModal({
   showCost: boolean;
   onClose: () => void;
   onSaved: (message: string) => void;
+  onCategoryCreated?: () => void;
 }) {
   const [form, setForm] = useState<FormState>(() => initialForm(product));
+  const [cats, setCats] = useState<Category[]>(categories);
+  const [categoryQuery, setCategoryQuery] = useState("");
+  const [newCategory, setNewCategory] = useState("");
+  const [categoryError, setCategoryError] = useState<string | null>(null);
+  const [creatingCategory, setCreatingCategory] = useState(false);
   const [slugTouched, setSlugTouched] = useState(Boolean(product));
+  const [skuTouched, setSkuTouched] = useState(Boolean(product?.sku));
+  const skuSeq = useRef(0);
   const [saving, setSaving] = useState(false);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<{ current: number; total: number } | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [imageUrlInput, setImageUrlInput] = useState("");
   const fileRef = useRef<HTMLInputElement>(null);
@@ -110,12 +133,29 @@ export function ProductModal({
   useEffect(() => {
     if (!open) return;
     setForm(initialForm(product));
+    setCats(categories);
+    setCategoryQuery("");
+    setNewCategory("");
+    setCategoryError(null);
     setSlugTouched(Boolean(product));
+    setSkuTouched(Boolean(product?.sku));
     setError(null);
     setImageUrlInput("");
   }, [open, product]);
 
   const patch = (partial: Partial<FormState>) => setForm((current) => ({ ...current, ...partial }));
+
+  const requestAutoSku = (name: string) => {
+    const seq = ++skuSeq.current;
+    void window.ecd.products
+      .suggestSku({ name, excludeSlug: product?.slug })
+      .then((sku) => {
+        if (skuSeq.current === seq) {
+          setForm((current) => ({ ...current, sku }));
+        }
+      })
+      .catch(() => undefined);
+  };
 
   const handleName = (name: string) => {
     setForm((current) => ({
@@ -123,6 +163,49 @@ export function ProductModal({
       name,
       slug: slugTouched ? current.slug : slugify(name),
     }));
+    if (!skuTouched) requestAutoSku(name);
+  };
+
+  const handleSku = (value: string) => {
+    skuSeq.current += 1;
+    if (!value.trim()) {
+      setSkuTouched(false);
+      patch({ sku: value });
+      if (form.name.trim()) requestAutoSku(form.name);
+      return;
+    }
+    setSkuTouched(true);
+    patch({ sku: value });
+  };
+
+  const createNewCategory = async () => {
+    const name = newCategory.trim();
+    if (!name) return;
+    setCreatingCategory(true);
+    setCategoryError(null);
+    try {
+      const result = await window.ecd.createCategory({ name });
+      if (!result.ok || !result.data) {
+        setCategoryError(result.error ?? "Could not add the collection.");
+        return;
+      }
+      const created = result.data;
+      setCats((current) =>
+        [...current.filter((item) => item.slug !== created.slug), created].sort(
+          (a, b) => a.position - b.position || a.name.localeCompare(b.name),
+        ),
+      );
+      setForm((current) => ({
+        ...current,
+        categories: current.categories.includes(created.slug)
+          ? current.categories
+          : [...current.categories, created.slug],
+      }));
+      setNewCategory("");
+      onCategoryCreated?.();
+    } finally {
+      setCreatingCategory(false);
+    }
   };
 
   const toggleCategory = (slug: string) => {
@@ -136,10 +219,13 @@ export function ProductModal({
 
   const uploadFiles = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    const list = Array.from(files);
     setUploading(true);
     setError(null);
     try {
-      for (const file of Array.from(files)) {
+      for (let index = 0; index < list.length; index += 1) {
+        const file = list[index];
+        setUploadProgress({ current: index + 1, total: list.length });
         const base64 = await fileToBase64(file);
         const { url } = await window.ecd.uploadImage({ name: file.name, type: file.type, base64 });
         setForm((current) => ({ ...current, images: [...current.images, url] }));
@@ -148,6 +234,7 @@ export function ProductModal({
       setError(uploadError instanceof Error ? uploadError.message : "Upload failed.");
     } finally {
       setUploading(false);
+      setUploadProgress(null);
       if (fileRef.current) fileRef.current.value = "";
     }
   };
@@ -170,11 +257,18 @@ export function ProductModal({
     setSaving(true);
     setError(null);
     try {
+      let sku = form.sku.trim();
+      if (!sku) {
+        sku = await window.ecd.products.suggestSku({
+          name: form.name.trim(),
+          excludeSlug: product?.slug,
+        });
+      }
       const payload: ProductInput = {
         originalSlug: product?.slug,
         slug: slugify(form.slug || form.name),
         name: form.name.trim(),
-        sku: form.sku.trim(),
+        sku,
         shortDescription: form.shortDescription.trim(),
         description: form.description.trim(),
         price: toNumberOrNull(form.price),
@@ -250,8 +344,12 @@ export function ProductModal({
                 }}
               />
             </Field>
-            <Field label="SKU">
-              <Input value={form.sku} onChange={(event) => patch({ sku: event.target.value })} placeholder="ECD-S-06" />
+            <Field label="SKU" hint="Auto-generated from the name — edit it if you use your own codes.">
+              <Input
+                value={form.sku}
+                onChange={(event) => handleSku(event.target.value)}
+                placeholder="ECD-S-06"
+              />
             </Field>
           </div>
 
@@ -339,16 +437,79 @@ export function ProductModal({
 
         <div className="col-span-2 space-y-4">
           <Card className="p-4">
-            <p className="text-[0.7rem] font-semibold tracking-[0.14em] text-muted uppercase">Collections</p>
-            <div className="mt-3 space-y-2">
-              {categories.map((category) => (
-                <Checkbox
-                  key={category.slug}
-                  label={category.name}
-                  checked={form.categories.includes(category.slug)}
-                  onChange={() => toggleCategory(category.slug)}
+            <div className="flex items-center justify-between gap-2">
+              <p className="text-[0.7rem] font-semibold tracking-[0.14em] text-muted uppercase">
+                Collections
+              </p>
+              <span className="text-[0.66rem] text-muted">
+                {form.categories.length} selected
+              </span>
+            </div>
+            <label className="relative mt-3 block">
+              <Search
+                className="absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted"
+                aria-hidden
+              />
+              <Input
+                value={categoryQuery}
+                onChange={(event) => setCategoryQuery(event.target.value)}
+                placeholder="Search collections…"
+                className="py-1.5 pr-3 pl-8 text-[0.76rem]"
+              />
+            </label>
+            <div className="mt-2.5 max-h-44 space-y-2 overflow-y-auto pr-1">
+              {cats.filter((category) =>
+                category.name.toLowerCase().includes(categoryQuery.trim().toLowerCase()),
+              ).length === 0 ? (
+                <p className="py-3 text-center text-[0.72rem] text-muted">
+                  {categoryQuery.trim() ? "No collections match that search." : "No collections yet."}
+                </p>
+              ) : (
+                cats
+                  .filter((category) =>
+                    category.name.toLowerCase().includes(categoryQuery.trim().toLowerCase()),
+                  )
+                  .map((category) => (
+                    <Checkbox
+                      key={category.slug}
+                      label={`${category.name}${category.count !== undefined ? ` (${category.count})` : ""}`}
+                      checked={form.categories.includes(category.slug)}
+                      onChange={() => toggleCategory(category.slug)}
+                    />
+                  ))
+              )}
+            </div>
+            <div className="mt-3 border-t border-line pt-3">
+              <div className="flex gap-1.5">
+                <Input
+                  value={newCategory}
+                  onChange={(event) => {
+                    setNewCategory(event.target.value);
+                    setCategoryError(null);
+                  }}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter") {
+                      event.preventDefault();
+                      void createNewCategory();
+                    }
+                  }}
+                  maxLength={60}
+                  placeholder="Add your own collection…"
+                  className="py-1.5 text-[0.76rem]"
                 />
-              ))}
+                <Button
+                  variant="soft"
+                  size="sm"
+                  onClick={() => void createNewCategory()}
+                  disabled={creatingCategory || !newCategory.trim()}
+                >
+                  {creatingCategory ? <Spinner /> : <Plus className="size-3.5" />}
+                  Add
+                </Button>
+              </div>
+              {categoryError && (
+                <p className="mt-1.5 text-[0.7rem] text-clay">{categoryError}</p>
+              )}
             </div>
           </Card>
 
@@ -423,7 +584,7 @@ export function ProductModal({
             <input
               ref={fileRef}
               type="file"
-              accept="image/*"
+              accept="image/jpeg,image/png,image/webp,image/avif,image/gif"
               multiple
               className="hidden"
               onChange={(event) => void uploadFiles(event.target.files)}
@@ -436,7 +597,11 @@ export function ProductModal({
               disabled={uploading}
             >
               {uploading ? <Spinner /> : <Upload className="size-3.5" />}
-              {uploading ? "Uploading…" : "Upload from this PC"}
+              {uploadProgress
+                ? `Uploading ${uploadProgress.current} of ${uploadProgress.total}…`
+                : uploading
+                  ? "Uploading…"
+                  : "Upload photos from this PC"}
             </Button>
 
             <div className="mt-2.5 flex gap-2">
@@ -461,7 +626,8 @@ export function ProductModal({
             </div>
             <p className="mt-2 flex items-start gap-1.5 text-[0.66rem] leading-relaxed text-muted">
               <ImagePlus className="mt-0.5 size-3 shrink-0" />
-              Photos are resized to WebP and stored on your website. First image is the cover.
+              Select one or more photos at once. First is the cover; extra photos show as a gallery
+              on the website. Resized to WebP on upload.
             </p>
           </Card>
 

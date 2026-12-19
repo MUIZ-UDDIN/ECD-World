@@ -1,9 +1,14 @@
 import { revalidatePath } from "next/cache";
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
-import { nextOrderReference } from "@/lib/order-ref";
+import { nextCreditReference, nextOrderReference } from "@/lib/order-ref";
 import { syncAuthorised, syncStaff } from "@/lib/sync-auth";
 import { getSyncRevision } from "@/lib/sync-revision";
+import {
+  parseCreditPaymentMethod,
+  parseExpenseCategory,
+  parseRupees,
+} from "@/lib/ledger";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -126,18 +131,102 @@ type ShopSaleInput = {
   phone?: string;
   notes?: string;
 };
+type CategoryInput = { slug?: string; name?: string; blurb?: string };
+type ExpenseInput = {
+  clientRef?: string;
+  category?: string;
+  description?: string;
+  amount?: number | string;
+  createdAt?: string;
+};
+type CreditAccountInput = {
+  clientRef?: string;
+  name?: string;
+  contactName?: string;
+  phone?: string;
+  address?: string;
+  notes?: string;
+};
+type CreditInvoiceInput = {
+  clientRef?: string;
+  accountRef?: string;
+  accountId?: string;
+  notes?: string;
+  createdAt?: string;
+  items?: { slug?: string; quantity?: number; unitPrice?: number | string | null }[];
+};
+type CreditPaymentInput = {
+  clientRef?: string;
+  accountRef?: string;
+  accountId?: string;
+  amount?: number | string;
+  method?: string;
+  note?: string;
+  createdAt?: string;
+};
 
 type SaleResult = { clientId: string; ok: boolean; orderId?: string; reference?: string; error?: string };
+type ExpenseResult = { clientRef: string; ok: boolean; id?: string; error?: string };
+type CreditResult = { clientRef: string; ok: boolean; id?: string; reference?: string; error?: string };
+type CreditResults = { accounts: CreditResult[]; invoices: CreditResult[]; payments: CreditResult[] };
 
 const SHOP_PAYMENT_METHODS = ["Cash", "Card", "Online transfer"];
+
+/** ECD-PT-001 style fallback SKU for products saved without one. */
+async function autoSku(name: string) {
+  const words = name
+    .toUpperCase()
+    .replace(/[^A-Z0-9 ]/g, "")
+    .split(/\s+/)
+    .filter(Boolean);
+  const prefix = !words.length
+    ? "ITEM"
+    : words.length === 1
+      ? words[0].slice(0, 3)
+      : words
+          .slice(0, 3)
+          .map((word) => word[0])
+          .join("");
+  for (let n = 1; n <= 999; n += 1) {
+    const candidate = `ECD-${prefix}-${String(n).padStart(3, "0")}`;
+    const clash = await prisma.product.findFirst({
+      where: { sku: { equals: candidate, mode: "insensitive" } },
+      select: { id: true },
+    });
+    if (!clash) return candidate;
+  }
+  return `ECD-${prefix}-${String(Date.now()).slice(-4)}`;
+}
+
+function localDateOrNow(value: unknown) {
+  if (typeof value === "string" && value) {
+    const parsed = new Date(value);
+    if (!Number.isNaN(parsed.getTime()) && parsed.getTime() < Date.now() + 60_000) return parsed;
+  }
+  return new Date();
+}
 
 const productInclude = {
   images: { orderBy: { position: "asc" as const } },
   categories: { select: { slug: true, name: true } },
 };
 
-async function snapshot(since: Date, capturedAt: Date, includeOrderIds: string[] = []) {
-  const [products, categories, orders, settings] = await Promise.all([
+async function snapshot(
+  since: Date,
+  capturedAt: Date,
+  includeOrderIds: string[] = [],
+  includeCost = false,
+) {
+  const [
+    products,
+    categories,
+    orders,
+    settings,
+    expenses,
+    creditAccounts,
+    creditInvoices,
+    creditPayments,
+  ] = await Promise.all([
     prisma.product.findMany({ orderBy: { name: "asc" }, include: productInclude }),
     prisma.category.findMany({ orderBy: { position: "asc" } }),
     prisma.order.findMany({
@@ -149,6 +238,10 @@ async function snapshot(since: Date, capturedAt: Date, includeOrderIds: string[]
       include: { items: true },
     }),
     prisma.setting.findMany(),
+    prisma.expense.findMany({ orderBy: { createdAt: "desc" }, take: 500 }),
+    prisma.creditAccount.findMany({ orderBy: { name: "asc" } }),
+    prisma.creditInvoice.findMany({ orderBy: { createdAt: "desc" }, include: { items: true } }),
+    prisma.creditPayment.findMany({ orderBy: { createdAt: "desc" } }),
   ]);
 
   return {
@@ -160,7 +253,8 @@ async function snapshot(since: Date, capturedAt: Date, includeOrderIds: string[]
       shortDescription: product.shortDescription,
       description: product.description,
       price: product.price,
-      costPrice: product.costPrice,
+      // Cost prices stay on the owner's devices only; staff snapshots never include them.
+      costPrice: includeCost ? product.costPrice : null,
       regularPrice: product.regularPrice,
       stock: product.stock,
       onSale: product.onSale,
@@ -178,6 +272,54 @@ async function snapshot(since: Date, capturedAt: Date, includeOrderIds: string[]
       blurb: category.blurb,
       position: category.position,
     })),
+    expenses: expenses.map((expense) => ({
+      id: expense.id,
+      clientRef: expense.clientRef,
+      category: expense.category,
+      description: expense.description,
+      amount: expense.amount,
+      worker: expense.worker,
+      createdAt: expense.createdAt.toISOString(),
+    })),
+    credit: {
+      accounts: creditAccounts.map((account) => ({
+        id: account.id,
+        clientRef: account.clientRef,
+        name: account.name,
+        contactName: account.contactName,
+        phone: account.phone,
+        address: account.address,
+        notes: account.notes,
+        createdAt: account.createdAt.toISOString(),
+        updatedAt: account.updatedAt.toISOString(),
+      })),
+      invoices: creditInvoices.map((invoice) => ({
+        id: invoice.id,
+        clientRef: invoice.clientRef,
+        reference: invoice.reference,
+        accountId: invoice.accountId,
+        worker: invoice.worker,
+        notes: invoice.notes,
+        subtotal: invoice.subtotal,
+        createdAt: invoice.createdAt.toISOString(),
+        items: invoice.items.map((item) => ({
+          productSlug: item.productSlug,
+          name: item.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+        })),
+      })),
+      payments: creditPayments.map((payment) => ({
+        id: payment.id,
+        clientRef: payment.clientRef,
+        accountId: payment.accountId,
+        worker: payment.worker,
+        amount: payment.amount,
+        method: payment.method,
+        note: payment.note,
+        createdAt: payment.createdAt.toISOString(),
+      })),
+    },
     orders: orders.map((order) => ({
       id: order.id,
       reference: order.reference,
@@ -256,10 +398,15 @@ export async function POST(request: Request) {
   let body: {
     since?: string;
     products?: ProductInput[];
+    newCategories?: CategoryInput[];
     deletedSlugs?: string[];
     orderStatuses?: { id: string; status: string }[];
     orderUpdates?: OrderUpdate[];
     shopSales?: ShopSaleInput[];
+    expenses?: ExpenseInput[];
+    creditAccounts?: CreditAccountInput[];
+    creditInvoices?: CreditInvoiceInput[];
+    creditPayments?: CreditPaymentInput[];
   };
   try {
     body = await request.json();
@@ -267,10 +414,11 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
 
-  // Identity always comes from the verified staff session, never from the payload.
+  // Identity always comes from the verified session, never from the payload.
   const worker = staff.name.slice(0, 60);
-  const staffId = staff.id;
+  const staffId = staff.isOwner ? null : staff.id;
   const products = (Array.isArray(body.products) ? body.products : []).slice(0, 500);
+  const newCategories: CategoryInput[] = (Array.isArray(body.newCategories) ? body.newCategories : []).slice(0, 100);
   const deletedSlugs = (Array.isArray(body.deletedSlugs) ? body.deletedSlugs : []).slice(0, 500);
   const updates: OrderUpdate[] = [
     ...(Array.isArray(body.orderUpdates) ? body.orderUpdates : []),
@@ -281,7 +429,363 @@ export async function POST(request: Request) {
     0,
     200,
   );
+  const expenseInputs: ExpenseInput[] = (Array.isArray(body.expenses) ? body.expenses : []).slice(0, 200);
+  const creditAccountInputs: CreditAccountInput[] = (Array.isArray(body.creditAccounts)
+    ? body.creditAccounts
+    : []
+  ).slice(0, 200);
+  const creditInvoiceInputs: CreditInvoiceInput[] = (Array.isArray(body.creditInvoices)
+    ? body.creditInvoices
+    : []
+  ).slice(0, 200);
+  const creditPaymentInputs: CreditPaymentInput[] = (Array.isArray(body.creditPayments)
+    ? body.creditPayments
+    : []
+  ).slice(0, 300);
   const saleResults: SaleResult[] = [];
+  const expenseResults: ExpenseResult[] = [];
+  const creditResults: CreditResults = { accounts: [], invoices: [], payments: [] };
+
+  // ---- new collections (categories) created on the desktop ----
+  if (newCategories.length > 0) {
+    const maxPosition =
+      (
+        await prisma.category.aggregate({ _max: { position: true } })
+      )._max.position ?? 0;
+    let nextPosition = maxPosition + 1;
+    for (const input of newCategories) {
+      const name = String(input?.name ?? "").trim().slice(0, 60);
+      if (!name) continue;
+      const slug = slugify(String(input?.slug ?? "") || name);
+      if (!slug) continue;
+      const existing = await prisma.category.findUnique({ where: { slug } });
+      if (existing) continue;
+      const created = await prisma.category.create({
+        data: {
+          slug,
+          name,
+          blurb: String(input?.blurb ?? "").trim().slice(0, 240),
+          position: nextPosition,
+        },
+      });
+      nextPosition += 1;
+      await prisma.activityLog
+        .create({
+          data: {
+            worker,
+            staffId,
+            action: "category.created",
+            entity: "category",
+            entityId: created.slug,
+            summary: `Added collection “${name}”`,
+          },
+        })
+        .catch(() => null);
+    }
+  }
+
+  // ---- expenses ----
+  for (const input of expenseInputs) {
+    const clientRef = String(input?.clientRef ?? "").trim().slice(0, 80);
+    if (!clientRef) continue;
+    try {
+      const existing = await prisma.expense.findUnique({ where: { clientRef }, select: { id: true } });
+      if (existing) {
+        expenseResults.push({ clientRef, ok: true, id: existing.id });
+        continue;
+      }
+      const category = parseExpenseCategory(input.category);
+      if (!category) {
+        expenseResults.push({ clientRef, ok: false, error: "Pick a valid expense category." });
+        continue;
+      }
+      const amount = parseRupees(input.amount);
+      if (!amount) {
+        expenseResults.push({ clientRef, ok: false, error: "Enter an amount above zero." });
+        continue;
+      }
+      const description = String(input.description ?? "").trim().slice(0, 300);
+      const created = await prisma.expense.create({
+        data: {
+          clientRef,
+          category,
+          description,
+          amount,
+          worker,
+          staffId,
+          createdAt: localDateOrNow(input.createdAt),
+        },
+        select: { id: true },
+      });
+      await prisma.activityLog
+        .create({
+          data: {
+            worker,
+            staffId,
+            action: "expense.created",
+            entity: "expense",
+            entityId: created.id,
+            summary: `Expense · ${category} · PKR ${amount.toLocaleString("en-PK")}${
+              description ? ` · ${description}` : ""
+            }`.slice(0, 300),
+          },
+        })
+        .catch(() => null);
+      expenseResults.push({ clientRef, ok: true, id: created.id });
+    } catch {
+      expenseResults.push({ clientRef, ok: false, error: "Could not save this expense." });
+    }
+  }
+
+  // ---- credit accounts (business / school / person) ----
+  for (const input of creditAccountInputs) {
+    const clientRef = String(input?.clientRef ?? "").trim().slice(0, 80);
+    if (!clientRef) continue;
+    try {
+      const existing = await prisma.creditAccount.findUnique({
+        where: { clientRef },
+        select: { id: true },
+      });
+      if (existing) {
+        creditResults.accounts.push({ clientRef, ok: true, id: existing.id });
+        continue;
+      }
+      const name = String(input?.name ?? "").trim().slice(0, 120);
+      if (!name) {
+        creditResults.accounts.push({ clientRef, ok: false, error: "Enter the account name." });
+        continue;
+      }
+      const created = await prisma.creditAccount.create({
+        data: {
+          clientRef,
+          name,
+          contactName: String(input?.contactName ?? "").trim().slice(0, 100),
+          phone: String(input?.phone ?? "").trim().slice(0, 40),
+          address: String(input?.address ?? "").trim().slice(0, 300),
+          notes: String(input?.notes ?? "").trim().slice(0, 1000),
+        },
+        select: { id: true },
+      });
+      await prisma.activityLog
+        .create({
+          data: {
+            worker,
+            staffId,
+            action: "credit.account.created",
+            entity: "creditAccount",
+            entityId: created.id,
+            summary: `Added credit account “${name}”`,
+          },
+        })
+        .catch(() => null);
+      creditResults.accounts.push({ clientRef, ok: true, id: created.id });
+    } catch {
+      creditResults.accounts.push({ clientRef, ok: false, error: "Could not add this account." });
+    }
+  }
+
+  // ---- credit invoices: goods handed over now, payment later ----
+  for (const input of creditInvoiceInputs) {
+    const clientRef = String(input?.clientRef ?? "").trim().slice(0, 80);
+    if (!clientRef) continue;
+    try {
+      const existing = await prisma.creditInvoice.findUnique({
+        where: { clientRef },
+        select: { id: true, reference: true },
+      });
+      if (existing) {
+        creditResults.invoices.push({
+          clientRef,
+          ok: true,
+          id: existing.id,
+          reference: existing.reference,
+        });
+        continue;
+      }
+
+      const accountRef = String(input?.accountRef ?? input?.accountId ?? "").trim();
+      const account = accountRef
+        ? await prisma.creditAccount.findFirst({
+            where: { OR: [{ id: accountRef }, { clientRef: accountRef }] },
+            select: { id: true, name: true },
+          })
+        : null;
+      if (!account) {
+        creditResults.invoices.push({
+          clientRef,
+          ok: false,
+          error: "Credit account not found.",
+        });
+        continue;
+      }
+
+      const invoiceItems = (Array.isArray(input?.items) ? input.items : [])
+        .slice(0, 50)
+        .map((item) => ({
+          slug: String(item?.slug ?? ""),
+          quantity: Math.max(1, Math.min(99, Number.parseInt(String(item?.quantity ?? 1), 10) || 1)),
+          unitPrice:
+            item?.unitPrice === null || item?.unitPrice === undefined || item?.unitPrice === ""
+              ? null
+              : Math.max(0, Math.round(Number(item.unitPrice))),
+        }))
+        .filter((item) => item.slug);
+      if (invoiceItems.length === 0) {
+        creditResults.invoices.push({ clientRef, ok: false, error: "Add at least one product." });
+        continue;
+      }
+
+      const invoiceProducts = await prisma.product.findMany({
+        where: { slug: { in: [...new Set(invoiceItems.map((item) => item.slug))] } },
+        select: { id: true, slug: true, name: true, price: true, stock: true, inStock: true },
+      });
+      const bySlug = new Map(invoiceProducts.map((product) => [product.slug, product]));
+      const unavailable = invoiceItems.find((item) => {
+        const product = bySlug.get(item.slug);
+        if (!product || !product.inStock) return true;
+        return product.stock !== null && product.stock < item.quantity;
+      });
+      if (unavailable) {
+        const product = bySlug.get(unavailable.slug);
+        creditResults.invoices.push({
+          clientRef,
+          ok: false,
+          error: product
+            ? `${product.name} doesn't have enough stock.`
+            : "A product in this invoice no longer exists.",
+        });
+        continue;
+      }
+
+      const lines = invoiceItems.map((item) => {
+        const product = bySlug.get(item.slug)!;
+        return {
+          productId: product.id,
+          productSlug: product.slug,
+          name: product.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice ?? product.price ?? 0,
+        };
+      });
+      const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
+      const reference = await nextCreditReference();
+      const created = await prisma.creditInvoice.create({
+        data: {
+          clientRef,
+          reference,
+          accountId: account.id,
+          worker,
+          staffId,
+          notes: String(input?.notes ?? "").trim().slice(0, 1000),
+          subtotal,
+          createdAt: localDateOrNow(input?.createdAt),
+          items: { create: lines },
+        },
+        select: { id: true, reference: true },
+      });
+
+      for (const line of lines) {
+        const product = bySlug.get(line.productSlug);
+        if (!product || product.stock === null) continue;
+        const next = Math.max(0, product.stock - line.quantity);
+        await prisma.product.update({
+          where: { id: product.id },
+          data: { stock: next, inStock: next > 0 },
+        });
+      }
+
+      const itemsSummary = lines
+        .map((line) => `${line.quantity} × ${line.name}`)
+        .join(", ")
+        .slice(0, 160);
+      await prisma.activityLog
+        .create({
+          data: {
+            worker,
+            staffId,
+            action: "credit.invoice.created",
+            entity: "creditInvoice",
+            entityId: created.id,
+            summary: `Credit invoice ${created.reference} · ${account.name} · ${itemsSummary} · PKR ${subtotal.toLocaleString("en-PK")}`.slice(0, 300),
+          },
+        })
+        .catch(() => null);
+      creditResults.invoices.push({
+        clientRef,
+        ok: true,
+        id: created.id,
+        reference: created.reference,
+      });
+    } catch {
+      creditResults.invoices.push({
+        clientRef,
+        ok: false,
+        error: "Could not save this credit invoice.",
+      });
+    }
+  }
+
+  // ---- credit payments received ----
+  for (const input of creditPaymentInputs) {
+    const clientRef = String(input?.clientRef ?? "").trim().slice(0, 80);
+    if (!clientRef) continue;
+    try {
+      const existing = await prisma.creditPayment.findUnique({
+        where: { clientRef },
+        select: { id: true },
+      });
+      if (existing) {
+        creditResults.payments.push({ clientRef, ok: true, id: existing.id });
+        continue;
+      }
+      const accountRef = String(input?.accountRef ?? input?.accountId ?? "").trim();
+      const account = accountRef
+        ? await prisma.creditAccount.findFirst({
+            where: { OR: [{ id: accountRef }, { clientRef: accountRef }] },
+            select: { id: true, name: true },
+          })
+        : null;
+      if (!account) {
+        creditResults.payments.push({ clientRef, ok: false, error: "Credit account not found." });
+        continue;
+      }
+      const amount = parseRupees(input.amount);
+      if (!amount) {
+        creditResults.payments.push({ clientRef, ok: false, error: "Enter an amount above zero." });
+        continue;
+      }
+      const method = parseCreditPaymentMethod(input.method) ?? "Cash";
+      const note = String(input.note ?? "").trim().slice(0, 300);
+      const created = await prisma.creditPayment.create({
+        data: {
+          clientRef,
+          accountId: account.id,
+          worker,
+          staffId,
+          amount,
+          method,
+          note,
+          createdAt: localDateOrNow(input.createdAt),
+        },
+        select: { id: true },
+      });
+      await prisma.activityLog
+        .create({
+          data: {
+            worker,
+            staffId,
+            action: "credit.payment.received",
+            entity: "creditPayment",
+            entityId: created.id,
+            summary: `Payment received · ${account.name} · PKR ${amount.toLocaleString("en-PK")} · ${method}`.slice(0, 300),
+          },
+        })
+        .catch(() => null);
+      creditResults.payments.push({ clientRef, ok: true, id: created.id });
+    } catch {
+      creditResults.payments.push({ clientRef, ok: false, error: "Could not save this payment." });
+    }
+  }
 
   // ---- apply shop (onsite) sales from the desktop app ----
   // Processed before product upserts so stock edits and sales don't double-count.
@@ -403,6 +907,10 @@ export async function POST(request: Request) {
   }
 
   // ---- apply product upserts ----
+  {
+  const maxCategoryPosition =
+    (await prisma.category.aggregate({ _max: { position: true } }))._max.position ?? 0;
+  let nextCategoryPosition = maxCategoryPosition + 1;
   for (const input of products) {
     const name = String(input.name ?? "").trim();
     if (!name) continue;
@@ -412,9 +920,9 @@ export async function POST(request: Request) {
     const categorySlugs = [...new Set((input.categories ?? []).map(String).filter(Boolean))];
     const categoryIds: { id: string }[] = [];
     for (const categorySlug of categorySlugs) {
-      const existing = await prisma.category.findUnique({ where: { slug: categorySlug } });
-      if (existing) {
-        categoryIds.push({ id: existing.id });
+      const existingCategory = await prisma.category.findUnique({ where: { slug: categorySlug } });
+      if (existingCategory) {
+        categoryIds.push({ id: existingCategory.id });
       } else {
         const created = await prisma.category.create({
           data: {
@@ -423,36 +931,42 @@ export async function POST(request: Request) {
               .split("-")
               .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
               .join(" "),
-            position: 99,
+            position: nextCategoryPosition,
           },
         });
+        nextCategoryPosition += 1;
         categoryIds.push({ id: created.id });
       }
     }
 
+    const existing = await prisma.product.findUnique({
+      where: { slug },
+      include: { images: { orderBy: { position: "asc" } }, categories: { select: { slug: true } } },
+    });
+
+    // Staff devices never receive or control cost prices; preserve the stored value.
+    const skuInput = String(input.sku ?? "").trim().slice(0, 60);
+    const sku = skuInput || existing?.sku || (await autoSku(name));
     const data = {
       name,
-      sku: input.sku ? String(input.sku).trim() : null,
+      sku,
       shortDescription: String(input.shortDescription ?? ""),
       description: String(input.description ?? ""),
       price: toIntOrNull(input.price),
-      costPrice: toIntOrNull(input.costPrice),
+      costPrice: staff.isOwner ? toIntOrNull(input.costPrice) : existing?.costPrice ?? null,
       regularPrice: toIntOrNull(input.regularPrice),
       stock: toIntOrNull(input.stock),
       onSale: Boolean(input.onSale),
       inStock: input.inStock !== false,
       featured: Boolean(input.featured),
       published: input.published !== false,
-      primaryCategory: input.primaryCategory ?? categorySlugs[0] ?? null,
+      primaryCategory: input.primaryCategory
+        ? String(input.primaryCategory)
+        : categorySlugs[0] ?? null,
     };
 
     const imageUrls = (input.images ?? []).map(String).filter(Boolean);
     const images = imageUrls.map((url, index) => ({ url, alt: name, position: index }));
-
-    const existing = await prisma.product.findUnique({
-      where: { slug },
-      include: { images: { orderBy: { position: "asc" } }, categories: { select: { slug: true } } },
-    });
 
     await prisma.product.upsert({
       where: { slug },
@@ -495,6 +1009,7 @@ export async function POST(request: Request) {
         });
       }
     }
+  }
   }
 
   // ---- apply deletions ----
@@ -551,9 +1066,14 @@ export async function POST(request: Request) {
 
   if (
     products.length > 0 ||
+    newCategories.length > 0 ||
     deletedSlugs.length > 0 ||
     updates.length > 0 ||
-    shopSales.length > 0
+    shopSales.length > 0 ||
+    expenseInputs.length > 0 ||
+    creditAccountInputs.length > 0 ||
+    creditInvoiceInputs.length > 0 ||
+    creditPaymentInputs.length > 0
   ) {
     revalidatePath("/", "layout");
   }
@@ -570,6 +1090,9 @@ export async function POST(request: Request) {
   const createdOrderIds = saleResults
     .map((result) => result.orderId)
     .filter((id): id is string => Boolean(id));
-  const data = await snapshot(validSince, capturedAt, createdOrderIds);
-  return NextResponse.json({ ...data, revision, saleResults }, { headers: NO_STORE });
+  const data = await snapshot(validSince, capturedAt, createdOrderIds, staff.isOwner);
+  return NextResponse.json(
+    { ...data, revision, saleResults, expenseResults, creditResults },
+    { headers: NO_STORE },
+  );
 }

@@ -63,3 +63,33 @@
 *::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* Receipt / credit invoice printing: only the invoice slip reaches the printer. */
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
+  body * {
+    visibility: hidden !important;
+  }
+  .print-slip,
+  .print-slip * {
+    visibility: visible !important;
+  }
+  .print-slip {
+    position: fixed !important;
+    inset: 0 auto auto 0 !important;
+    width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #111111 !important;
+    padding: 20px 26px !important;
+  }
+}

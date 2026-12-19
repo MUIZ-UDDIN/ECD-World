@@ -4,6 +4,54 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-19 — Multi-photo products, custom collections + SKU auto, category counts, expenses, credit ledger, owner desktop pricing (v2.3.0)
+
+- **Data model:** added `Expense`, `CreditAccount`, `CreditInvoice`, `CreditInvoiceItem`, `CreditPayment`
+  (Prisma db push on shared Neon); `Category` counts computed via product relations. Sync revision now
+  fingerprints expenses/credit too.
+- **Feature 1 — multiple photos:** the desktop product editor already accepted multi-select; strengthened
+  UX (`multiple` file input, sequential upload progress "Uploading 1 of N…", explicit hint, type filter),
+  verified two photos uploaded in one selection, stored as WebP, shown as website gallery (storefront
+  ProductGallery already renders thumbnails) and in the owner Stock popup.
+- **Feature 2 — collections:** Collections card in Add/Edit product now has a search box, scrollable
+  list (`max-h-44`), product counts and an inline **Add your own collection** input; new categories queue
+  locally (`pending_categories`) and sync via `newCategories`, then appear on website shop/filters with
+  counts. Desktop Products page shows filterable collection chips.
+- **Feature 3 — auto-SKU:** typing a new product name calls `products:suggestSku` → e.g. `ECD-VTP-001`
+  (initials + next free sequence), editable; server has an auto-SKU fallback when SKU is blank.
+- **Feature 4 — category counts:** desktop Products chips + ProductModal counts, owner dashboard Stock
+  category chips with counts and `?category=slug` filter, storefront shop category counts (existing) now
+  include newly synced collections. Verified counts All 52 / Blocks 4 / Sensorial 20 / Language 24 /
+  Toys 3 / ECD Materials 42.
+- **Feature 5 — expenses:** new Owner **Expenses** page (range tabs, totals, by-category breakdown, add
+  form, delete, pagination, CSV) and desktop **Expenses** page (Tea & food, Transport, Bills & rent,
+  Packaging & supplies, Owner withdrawal, Other; today/month totals; recent list). Overview adds Shop
+  expenses + Net profit after expenses cards; summary export updated. Offline queue `pending_expenses`.
+- **Feature 6 — credit (Udhaar) ledger:** desktop **Credit** page: accounts, credit invoices built from
+  a product cart at typed rates (stock reduced immediately, no payment), printable invoice slip via
+  Electron `webContents.print` + `.print-slip` CSS (shop header, customer, items, totals, previous
+  balance, total due, signatures), record payments (Cash/Card/Online transfer/Bank transfer). Server
+  assigns `ECD-CR-YYYY-NNNN`, validates stock, idempotent by clientRef; offline pending tables for
+  accounts/invoices/payments with snapshot reapply. Owner **/owner/credit** page: Outstanding/Credit
+  given/Received/Advance cards, search, account cards with invoices & payments history, inline record
+  payment, CSV export. Overview adds Credit outstanding card.
+- **Feature 7 — owner desktop mode:** login screen now has Product manager / Owner tabs.
+  `POST /api/owner/desktop-login` verifies owner credentials with the shared escalating LoginGuard and
+  returns a 12h `owner-desktop` JWT (separate audience/derived secret, no-store/noindex, main-process
+  memory only). Owner sees only **Pricing & profit**: bought-at / sells-at inputs, live profit/unit,
+  margin %, stock value at cost, potential profit, average margin; saves via owner-only
+  `products:savePricing` IPC + sync. Staff snapshots now return `costPrice: null` and staff cost price
+  pushes are ignored/preserved server-side.
+- **Nav/UI:** owner floating nav now 7 tabs (Overview/Orders/Stock/Credit/Expenses/Team/Activity; fits
+  mobile 366px). All owner Links keep `prefetch={false}`; new routes inherit loading skeleton.
+- **Verified:** local API + browser + Electron end-to-end: category sync, auto SKU, 2 photos, expenses,
+  credit invoice `ECD-CR-2026-0001` stock 10→8, payment, slip content/print button, owner pricing
+  200→250 / 650→700 in DB, staff cost tamper ignored, website expenses add/delete, credit payment
+  balance drop, CSV exports, storefront mini-farm 4 gallery thumbnails. Test rows cleaned; real DB data
+  untouched (52 products, 5 categories, 1 staff, 2 orders). **Desktop installer v2.3.0 built.**
+
+---
+
 ## 2026-12-17 — Faster owner navigation, escalating lockouts, equal-height dashboard rows
 
 - **Navigation speed:** production timings were 1.1–2.7s per tab. Added `owner/(dash)/loading.tsx`

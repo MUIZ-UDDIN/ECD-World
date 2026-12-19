@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { Eye, EyeOff } from "lucide-react";
 import logo from "../assets/logo.png";
-import type { Staff } from "../../../shared/types";
+import type { AuthRole, Staff } from "../../../shared/types";
 import { Button, Spinner } from "./ui";
+import { cn } from "../lib/format";
 
 function BrandPanel() {
   return (
@@ -12,7 +13,7 @@ function BrandPanel() {
         <div>
           <p className="font-display text-xl leading-none tracking-[-0.02em]">ECD World</p>
           <p className="mt-1 text-[0.55rem] font-semibold tracking-[0.28em] text-cream/50 uppercase">
-            Product manager
+            Shop workspace
           </p>
         </div>
       </div>
@@ -20,11 +21,11 @@ function BrandPanel() {
         <p className="font-display text-[2.4rem] leading-[1.08] tracking-[-0.02em]">
           Products,
           <br />
-          ready for the website.
+          sales &amp; profit.
         </p>
         <p className="mt-4 max-w-xs text-[0.86rem] leading-relaxed text-cream/60">
-          Record shop sales, prepare website orders and keep products in stock. Every change syncs
-          in real time.
+          Product managers record sales, credit and stock. The owner signs in separately to set
+          buying and selling rates and see profit.
         </p>
       </div>
       <p className="text-[0.7rem] text-cream/40">Jutial, Gilgit-Baltistan</p>
@@ -36,18 +37,25 @@ export function LoginScreen({
   onLoggedIn,
   notice,
 }: {
-  onLoggedIn: (staff: Staff) => void;
+  onLoggedIn: (staff: Staff, role: AuthRole) => void;
   notice?: string | null;
 }) {
+  const [mode, setMode] = useState<AuthRole>("staff");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [visible, setVisible] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
+  const switchMode = (next: AuthRole) => {
+    setMode(next);
+    setError(null);
+    setPassword("");
+  };
+
   const submit = async () => {
     if (!username.trim()) {
-      setError("Enter your username.");
+      setError(mode === "owner" ? "Enter your owner email." : "Enter your username.");
       return;
     }
     if (!password) {
@@ -57,13 +65,20 @@ export function LoginScreen({
     setBusy(true);
     setError(null);
     try {
-      const result = await window.ecd.auth.login({ username: username.trim(), password });
+      const result = await window.ecd.auth.login({
+        username: username.trim(),
+        password,
+        role: mode,
+      });
       if (!result.ok) {
-        setError(result.error ?? "Invalid username or password.");
+        setError(result.error ?? "Invalid details.");
         setPassword("");
         return;
       }
-      onLoggedIn(result.staff ?? { id: "", name: username.trim(), username: username.trim() });
+      onLoggedIn(
+        result.staff ?? { id: "", name: mode === "owner" ? "Owner" : username.trim(), username: username.trim() },
+        result.role ?? mode,
+      );
     } finally {
       setBusy(false);
     }
@@ -80,14 +95,45 @@ export function LoginScreen({
           </div>
 
           <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-clay uppercase">
-            Product manager
+            {mode === "owner" ? "Owner workspace" : "Product manager"}
           </p>
           <h1 className="mt-2 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
-            Sign in to the shop app
+            {mode === "owner" ? "Owner sign in" : "Sign in to the shop app"}
           </h1>
           <p className="mt-2 text-[0.84rem] leading-relaxed text-muted">
-            Use the username and password your owner created for you on the online dashboard.
+            {mode === "owner"
+              ? "Enter the owner password to set buying and selling rates and see profit."
+              : "Use the username and password the owner created for you on the online dashboard."}
           </p>
+
+          <div
+            className="mt-6 grid grid-cols-2 gap-1.5 rounded-full border border-line bg-white/60 p-1"
+            role="tablist"
+            aria-label="Sign in as"
+          >
+            {(
+              [
+                ["staff", "Product manager"],
+                ["owner", "Owner"],
+              ] as [AuthRole, string][]
+            ).map(([role, label]) => (
+              <button
+                key={role}
+                type="button"
+                role="tab"
+                aria-selected={mode === role}
+                onClick={() => switchMode(role)}
+                className={cn(
+                  "rounded-full px-4 py-2 text-[0.8rem] font-medium transition-colors",
+                  mode === role
+                    ? "bg-forest text-cream"
+                    : "text-muted hover:text-forest",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
           {notice && !error && (
             <p className="mt-5 rounded-2xl border border-clay/25 bg-blush/40 px-4 py-3 text-[0.8rem] leading-relaxed text-clay">
@@ -95,22 +141,22 @@ export function LoginScreen({
             </p>
           )}
 
-          <div className="mt-6">
+          <div className="mt-5">
             <label
               htmlFor="login-username"
               className="mb-1.5 block text-[0.72rem] font-medium text-forest"
             >
-              Username
+              {mode === "owner" ? "Owner email" : "Username"}
             </label>
             <input
               id="login-username"
               value={username}
               onChange={(event) => setUsername(event.target.value)}
-              maxLength={24}
+              maxLength={mode === "owner" ? 120 : 24}
               autoComplete="username"
               autoCapitalize="none"
               autoFocus
-              placeholder="e.g. rashid"
+              placeholder={mode === "owner" ? "owner@ecdworld.com" : "e.g. rashid"}
               className="w-full rounded-2xl border border-line bg-white/80 px-4 py-3 text-sm text-ink outline-none transition-colors placeholder:text-muted/50 focus:border-forest focus:ring-2 focus:ring-forest/10"
             />
           </div>
@@ -155,7 +201,7 @@ export function LoginScreen({
 
           <Button onClick={submit} disabled={busy} size="lg" className="mt-5 w-full">
             {busy && <Spinner />}
-            Sign in
+            {mode === "owner" ? "Sign in as owner" : "Sign in"}
           </Button>
           <p className="mt-3 text-center text-[0.7rem] text-muted">
             You&apos;ll be asked to sign in again each time the app opens. Minimizing keeps you

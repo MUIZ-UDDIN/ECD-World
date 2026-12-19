@@ -1,5 +1,15 @@
 import Link from "next/link";
-import { ArrowUpRight, Banknote, ClipboardList, History, PackageX, TrendingUp } from "lucide-react";
+import {
+  ArrowUpRight,
+  Banknote,
+  ClipboardList,
+  History,
+  PackageX,
+  PiggyBank,
+  Receipt,
+  TrendingUp,
+  Wallet,
+} from "lucide-react";
 import { CustomRangePicker } from "@/components/owner/custom-range-picker";
 import { ExportMenu } from "@/components/owner/export-menu";
 import { ChannelPill, PaymentPill, StatCard, StatusPill } from "@/components/owner/ui";
@@ -123,6 +133,33 @@ export default async function OwnerDashboardPage({
           hint={`${stats.outOfStock} out of stock · ${stats.lowStockCount} low stock`}
           tone={alerts > 0 ? "warn" : "default"}
           icon={<PackageX className="size-4" />}
+          href="/owner/stock"
+        />
+      </div>
+
+      <div className="mt-3 grid gap-3 sm:grid-cols-3">
+        <StatCard
+          label="Shop expenses"
+          value={formatPrice(stats.expensesTotal)}
+          hint={`${stats.expenseCount} ${stats.expenseCount === 1 ? "entry" : "entries"} · ${stats.range.label.toLowerCase()} · tea, food, bills, owner withdrawals`}
+          icon={<Receipt className="size-4 text-clay" />}
+          href="/owner/expenses"
+        />
+        <StatCard
+          label="Net profit after expenses"
+          value={formatPrice(stats.netProfit)}
+          hint={`Revenue ${formatPrice(stats.revenue)} − cost ${formatPrice(stats.cost)} − expenses ${formatPrice(stats.expensesTotal)}`}
+          tone={stats.netProfit >= 0 ? "good" : "warn"}
+          icon={<PiggyBank className="size-4 text-pine" />}
+          href="/owner/expenses"
+        />
+        <StatCard
+          label="Credit outstanding"
+          value={formatPrice(stats.creditOutstanding)}
+          hint={`${stats.creditAccountsCount} credit ${stats.creditAccountsCount === 1 ? "account" : "accounts"} · unpaid invoices due later`}
+          tone={stats.creditOutstanding > 0 ? "warn" : "default"}
+          icon={<Wallet className="size-4 text-forest" />}
+          href="/owner/credit"
         />
       </div>
 

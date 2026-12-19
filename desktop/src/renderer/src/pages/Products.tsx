@@ -22,11 +22,16 @@ export default function Products({
 }) {
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
+  const [category, setCategory] = useState("");
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ProductsPage | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
   // undefined = closed, null = new product, object = editing
   const [editing, setEditing] = useState<LocalProduct | null | undefined>(undefined);
+
+  const reloadCategories = () => {
+    void window.ecd.categories().then(setCategories);
+  };
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -38,16 +43,24 @@ export default function Products({
 
   useEffect(() => {
     let active = true;
-    window.ecd.products.list({ q: debounced, page, pageSize: PAGE_SIZE }).then((result) => {
-      if (active) setData(result);
+    window.ecd.products
+      .list({ q: debounced, category, page, pageSize: PAGE_SIZE })
+      .then((result) => {
+        if (active) setData(result);
+      });
+    return () => {
+      active = false;
+    };
+  }, [debounced, category, page, refreshKey]);
+
+  useEffect(() => {
+    let active = true;
+    window.ecd.categories().then((result) => {
+      if (active) setCategories(result);
     });
     return () => {
       active = false;
     };
-  }, [debounced, page, refreshKey]);
-
-  useEffect(() => {
-    window.ecd.categories().then(setCategories);
   }, [refreshKey]);
 
   const pages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
@@ -84,8 +97,68 @@ export default function Products({
         </label>
         <p className="text-[0.76rem] text-muted">
           {data?.total ?? 0} {(data?.total ?? 0) === 1 ? "product" : "products"}
+          {category ? ` in ${categories.find((item) => item.slug === category)?.name ?? category}` : ""}
           {debounced ? ` matching “${debounced}”` : ""}
         </p>
+      </div>
+
+      <div
+        className="mb-4 flex flex-wrap items-center gap-1.5"
+        role="group"
+        aria-label="Browse by collection"
+      >
+        <button
+          type="button"
+          onClick={() => {
+            setCategory("");
+            setPage(1);
+          }}
+          className={cn(
+            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.74rem] font-medium transition-colors",
+            !category
+              ? "border-forest bg-forest text-cream"
+              : "border-line bg-white/70 text-forest hover:border-forest/30",
+          )}
+        >
+          All
+          <span
+            className={cn(
+              "rounded-full px-1.5 text-[0.62rem]",
+              !category ? "bg-cream/20 text-cream" : "bg-shell text-muted",
+            )}
+          >
+            {data?.allTotal ?? 0}
+          </span>
+        </button>
+        {categories.map((item) => {
+          const active = category === item.slug;
+          return (
+            <button
+              key={item.slug}
+              type="button"
+              onClick={() => {
+                setCategory(item.slug);
+                setPage(1);
+              }}
+              className={cn(
+                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.74rem] font-medium transition-colors",
+                active
+                  ? "border-forest bg-forest text-cream"
+                  : "border-line bg-white/70 text-forest hover:border-forest/30",
+              )}
+            >
+              {item.name}
+              <span
+                className={cn(
+                  "rounded-full px-1.5 text-[0.62rem]",
+                  active ? "bg-cream/20 text-cream" : "bg-shell text-muted",
+                )}
+              >
+                {item.count ?? 0}
+              </span>
+            </button>
+          );
+        })}
       </div>
 
       {!data ? (
@@ -265,6 +338,10 @@ export default function Products({
           setEditing(undefined);
           onToast(message);
           onChanged();
+          onSync();
+        }}
+        onCategoryCreated={() => {
+          reloadCategories();
           onSync();
         }}
       />

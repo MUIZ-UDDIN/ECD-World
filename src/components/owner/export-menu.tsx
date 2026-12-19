@@ -11,6 +11,8 @@ const REPORTS = [
   { type: "payments", label: "Payment methods" },
   { type: "products", label: "Top products" },
   { type: "stock", label: "Stock" },
+  { type: "expenses", label: "Expenses" },
+  { type: "credit", label: "Credit ledger" },
   { type: "activity", label: "Activity log" },
 ];
 

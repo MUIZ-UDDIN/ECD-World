@@ -26,6 +26,7 @@ export type Category = {
   name: string;
   blurb: string;
   position: number;
+  count?: number;
 };
 
 export type OrderStatus =
@@ -68,6 +69,8 @@ export type Staff = {
   username: string;
 };
 
+export type AuthRole = "staff" | "owner";
+
 export type Settings = {
   serverUrl: string;
   syncKey: string;
@@ -85,6 +88,14 @@ export type SyncSaleResult = {
   error?: string;
 };
 
+export type SyncOperationResult = {
+  clientRef: string;
+  ok: boolean;
+  id?: string;
+  reference?: string;
+  error?: string;
+};
+
 export type SyncResult = {
   ok: boolean;
   error?: string;
@@ -92,6 +103,7 @@ export type SyncResult = {
   serverTime?: string;
   at: string;
   saleResults?: SyncSaleResult[];
+  errors?: string[];
 };
 
 export type SaleInput = {
@@ -124,12 +136,14 @@ export type SaleRecordResult = {
 export type ProductsPage = {
   items: LocalProduct[];
   total: number;
+  allTotal: number;
   page: number;
   pageSize: number;
 };
 
 export type AuthStatus = {
   signedIn: boolean;
+  role: AuthRole | null;
   staff: Staff | null;
 };
 
@@ -137,13 +151,138 @@ export type AuthResult = {
   ok: boolean;
   error?: string;
   staff?: Staff;
+  role?: AuthRole;
+};
+
+/* ------------------------------------------------------------- expenses --- */
+
+export const EXPENSE_CATEGORIES = [
+  "Tea & food",
+  "Transport",
+  "Bills & rent",
+  "Packaging & supplies",
+  "Owner withdrawal",
+  "Other",
+] as const;
+
+export type ExpenseCategory = (typeof EXPENSE_CATEGORIES)[number];
+
+export type Expense = {
+  id: string;
+  clientRef?: string | null;
+  category: string;
+  description: string;
+  amount: number;
+  worker: string;
+  createdAt: string;
+  pending?: boolean;
+};
+
+export type ExpenseInput = {
+  category: string;
+  description?: string;
+  amount: number;
+};
+
+export type ExpenseCreateResult = {
+  ok: boolean;
+  error?: string;
+  expense?: Expense;
+};
+
+/* --------------------------------------------------------------- credit --- */
+
+export const CREDIT_PAYMENT_METHODS = [
+  "Cash",
+  "Card",
+  "Online transfer",
+  "Bank transfer",
+] as const;
+
+export type CreditAccount = {
+  id: string;
+  clientRef?: string | null;
+  name: string;
+  contactName: string;
+  phone: string;
+  address: string;
+  notes: string;
+  createdAt: string;
+  updatedAt: string;
+  balance: number;
+  pending?: boolean;
+};
+
+export type CreditInvoiceItem = {
+  productSlug: string;
+  name: string;
+  quantity: number;
+  unitPrice: number;
+};
+
+export type CreditInvoice = {
+  id: string;
+  clientRef?: string | null;
+  reference: string;
+  accountId: string;
+  worker: string;
+  notes: string;
+  subtotal: number;
+  createdAt: string;
+  items: CreditInvoiceItem[];
+  pending?: boolean;
+};
+
+export type CreditPayment = {
+  id: string;
+  clientRef?: string | null;
+  accountId: string;
+  worker: string;
+  amount: number;
+  method: string;
+  note: string;
+  createdAt: string;
+  pending?: boolean;
+};
+
+export type CreditData = {
+  accounts: CreditAccount[];
+  invoices: CreditInvoice[];
+  payments: CreditPayment[];
+};
+
+export type CreditAccountInput = {
+  name: string;
+  contactName?: string;
+  phone?: string;
+  address?: string;
+  notes?: string;
+};
+
+export type CreditInvoiceInput = {
+  accountId: string;
+  items: { slug: string; quantity: number; unitPrice: number }[];
+  notes?: string;
+};
+
+export type CreditPaymentInput = {
+  accountId: string;
+  amount: number;
+  method: string;
+  note?: string;
+};
+
+export type CreditActionResult<T> = {
+  ok: boolean;
+  error?: string;
+  data?: T;
 };
 
 export type EcdApi = {
   info: () => Promise<{ version: string; dbPath: string; dataDir: string }>;
   auth: {
     status: () => Promise<AuthStatus>;
-    login: (args: { username: string; password: string }) => Promise<AuthResult>;
+    login: (args: { username: string; password: string; role?: AuthRole }) => Promise<AuthResult>;
     logout: () => Promise<void>;
     onSignedOut: (callback: (payload: { reason?: string }) => void) => () => void;
   };
@@ -155,11 +294,17 @@ export type EcdApi = {
     onDone: (callback: (result: SyncResult) => void) => () => void;
   };
   products: {
-    list: (args: { q?: string; page?: number; pageSize?: number }) => Promise<ProductsPage>;
+    list: (args: { q?: string; category?: string; page?: number; pageSize?: number }) => Promise<ProductsPage>;
     get: (slug: string) => Promise<LocalProduct | null>;
     save: (product: ProductInput) => Promise<LocalProduct>;
     remove: (slug: string) => Promise<void>;
     setStock: (args: { slug: string; inStock: boolean }) => Promise<void>;
+    suggestSku: (args: { name: string; excludeSlug?: string }) => Promise<string>;
+    savePricing: (args: {
+      slug: string;
+      price: number | null;
+      costPrice: number | null;
+    }) => Promise<LocalProduct>;
   };
   orders: {
     list: (args?: { status?: string; channel?: string; q?: string }) => Promise<Order[]>;
@@ -169,5 +314,17 @@ export type EcdApi = {
     create: (input: SaleInput) => Promise<SaleRecordResult>;
   };
   categories: () => Promise<Category[]>;
+  createCategory: (args: { name: string; blurb?: string }) => Promise<CreditActionResult<Category>>;
+  expenses: {
+    list: () => Promise<Expense[]>;
+    create: (input: ExpenseInput) => Promise<ExpenseCreateResult>;
+  };
+  credit: {
+    list: () => Promise<CreditData>;
+    createAccount: (input: CreditAccountInput) => Promise<CreditActionResult<CreditAccount>>;
+    createInvoice: (input: CreditInvoiceInput) => Promise<CreditActionResult<CreditInvoice>>;
+    recordPayment: (input: CreditPaymentInput) => Promise<CreditActionResult<CreditPayment>>;
+  };
+  printPage: () => Promise<{ ok: boolean; error?: string }>;
   uploadImage: (args: { name: string; type: string; base64: string }) => Promise<{ url: string }>;
 };

@@ -241,7 +241,17 @@ export async function getOwnerDashboard(selection: RangeSelection) {
 
   // Everything runs in parallel: orders only for the selected range, a tiny
   // recent-orders query, minimal product fields and one active-orders count.
-  const [orders, recentOrders, products, activities, activeOrders] = await Promise.all([
+  const [
+    orders,
+    recentOrders,
+    products,
+    activities,
+    activeOrders,
+    expenseRows,
+    creditInvoiceTotal,
+    creditPaymentTotal,
+    creditAccountsCount,
+  ] = await Promise.all([
     prisma.order.findMany({
       where: { ...rangeWhere, status: { not: "cancelled" } },
       select: {
@@ -276,6 +286,14 @@ export async function getOwnerDashboard(selection: RangeSelection) {
     prisma.order.count({
       where: { status: { in: ["new", "confirmed", "packed", "shipped"] } },
     }),
+    prisma.expense.aggregate({
+      where: rangeWhere,
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
+    prisma.creditInvoice.aggregate({ _sum: { subtotal: true } }),
+    prisma.creditPayment.aggregate({ _sum: { amount: true } }),
+    prisma.creditAccount.count(),
   ]);
 
   const counted = orders;
@@ -339,6 +357,10 @@ export async function getOwnerDashboard(selection: RangeSelection) {
     .sort((a, b) => (a.stock ?? 0) - (b.stock ?? 0))
     .slice(0, 6);
 
+  const expensesTotal = expenseRows._sum.amount ?? 0;
+  const expenseCount = expenseRows._count._all;
+  const creditOutstanding =
+    (creditInvoiceTotal._sum.subtotal ?? 0) - (creditPaymentTotal._sum.amount ?? 0);
   return {
     range: {
       key: selection.key,
@@ -349,6 +371,11 @@ export async function getOwnerDashboard(selection: RangeSelection) {
     revenue,
     cost,
     profit: revenue - cost,
+    expensesTotal,
+    expenseCount,
+    netProfit: revenue - cost - expensesTotal,
+    creditOutstanding,
+    creditAccountsCount,
     costCoverage: { known: knownItems, total: totalItems },
     rangeOrders: counted.length,
     activeOrders,
@@ -361,6 +388,196 @@ export async function getOwnerDashboard(selection: RangeSelection) {
     lowStock,
     recentOrders,
     activities,
+  };
+}
+
+/* --------------------------------------------------------------- expenses --- */
+
+export async function getOwnerExpenses({
+  selection,
+  page = 1,
+  pageSize = 25,
+}: {
+  selection: RangeSelection;
+  page?: number;
+  pageSize?: number;
+}) {
+  const { since, until } = buildBuckets(selection);
+  const where: Prisma.ExpenseWhereInput =
+    since || until
+      ? {
+          createdAt: {
+            ...(since ? { gte: since } : {}),
+            ...(until ? { lt: until } : {}),
+          },
+        }
+      : {};
+  const requestedPage = Math.max(1, page);
+  const [total, totalRow, byCategory, firstBatch] = await Promise.all([
+    prisma.expense.count({ where }),
+    prisma.expense.aggregate({ where, _sum: { amount: true } }),
+    prisma.expense.groupBy({
+      by: ["category"],
+      where,
+      _sum: { amount: true },
+      _count: { _all: true },
+    }),
+    prisma.expense.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      skip: (requestedPage - 1) * pageSize,
+      take: pageSize,
+    }),
+  ]);
+  const pages = Math.max(1, Math.ceil(total / pageSize));
+  const safePage = Math.min(requestedPage, pages);
+  const items =
+    safePage === requestedPage
+      ? firstBatch
+      : await prisma.expense.findMany({
+          where,
+          orderBy: { createdAt: "desc" },
+          skip: (safePage - 1) * pageSize,
+          take: pageSize,
+        });
+  return {
+    items,
+    total,
+    page: safePage,
+    pages,
+    pageSize,
+    totalAmount: totalRow._sum.amount ?? 0,
+    byCategory: byCategory
+      .map((row) => ({
+        category: row.category,
+        amount: row._sum.amount ?? 0,
+        count: row._count._all,
+      }))
+      .sort((a, b) => b.amount - a.amount),
+  };
+}
+
+/* ----------------------------------------------------------------- credit --- */
+
+export type OwnerCreditAccount = {
+  id: string;
+  name: string;
+  contactName: string;
+  phone: string;
+  address: string;
+  notes: string;
+  createdAt: string;
+  invoices: {
+    id: string;
+    reference: string;
+    worker: string;
+    notes: string;
+    subtotal: number;
+    createdAt: string;
+    items: { name: string; quantity: number; unitPrice: number }[];
+  }[];
+  payments: {
+    id: string;
+    worker: string;
+    amount: number;
+    method: string;
+    note: string;
+    createdAt: string;
+  }[];
+  invoiced: number;
+  paid: number;
+  balance: number;
+};
+
+export async function getOwnerCredit({ q = "" }: { q?: string }) {
+  const [accounts, invoices, payments] = await Promise.all([
+    prisma.creditAccount.findMany({ orderBy: { name: "asc" } }),
+    prisma.creditInvoice.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { items: true },
+    }),
+    prisma.creditPayment.findMany({ orderBy: { createdAt: "desc" } }),
+  ]);
+
+  const term = q.trim().toLowerCase();
+  const invoiceByAccount = new Map<string, typeof invoices>();
+  for (const invoice of invoices) {
+    const list = invoiceByAccount.get(invoice.accountId) ?? [];
+    list.push(invoice);
+    invoiceByAccount.set(invoice.accountId, list);
+  }
+  const paymentByAccount = new Map<string, typeof payments>();
+  for (const payment of payments) {
+    const list = paymentByAccount.get(payment.accountId) ?? [];
+    list.push(payment);
+    paymentByAccount.set(payment.accountId, list);
+  }
+
+  const mapped: OwnerCreditAccount[] = accounts.map((account) => {
+    const accountInvoices = invoiceByAccount.get(account.id) ?? [];
+    const accountPayments = paymentByAccount.get(account.id) ?? [];
+    const invoiced = accountInvoices.reduce((sum, invoice) => sum + invoice.subtotal, 0);
+    const paid = accountPayments.reduce((sum, payment) => sum + payment.amount, 0);
+    return {
+      id: account.id,
+      name: account.name,
+      contactName: account.contactName,
+      phone: account.phone,
+      address: account.address,
+      notes: account.notes,
+      createdAt: account.createdAt.toISOString(),
+      invoices: accountInvoices.map((invoice) => ({
+        id: invoice.id,
+        reference: invoice.reference,
+        worker: invoice.worker,
+        notes: invoice.notes,
+        subtotal: invoice.subtotal,
+        createdAt: invoice.createdAt.toISOString(),
+        items: invoice.items.map((item) => ({
+          name: item.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+        })),
+      })),
+      payments: accountPayments.map((payment) => ({
+        id: payment.id,
+        worker: payment.worker,
+        amount: payment.amount,
+        method: payment.method,
+        note: payment.note,
+        createdAt: payment.createdAt.toISOString(),
+      })),
+      invoiced,
+      paid,
+      balance: invoiced - paid,
+    };
+  });
+
+  const filtered = term
+    ? mapped.filter((account) => {
+        const haystack = [
+          account.name,
+          account.contactName,
+          account.phone,
+          account.address,
+          ...account.invoices.map((invoice) => invoice.reference),
+        ]
+          .join(" ")
+          .toLowerCase();
+        return haystack.includes(term);
+      })
+    : mapped;
+
+  return {
+    accounts: filtered.sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name)),
+    totals: {
+      outstanding: mapped.reduce((sum, account) => sum + Math.max(0, account.balance), 0),
+      advances: mapped.reduce((sum, account) => sum + Math.max(0, -account.balance), 0),
+      invoiced: mapped.reduce((sum, account) => sum + account.invoiced, 0),
+      paid: mapped.reduce((sum, account) => sum + account.paid, 0),
+      accounts: mapped.length,
+      withBalance: mapped.filter((account) => account.balance > 0).length,
+    },
   };
 }
 
@@ -426,19 +643,27 @@ export async function getOwnerStock({
   q = "",
   page = 1,
   pageSize = 20,
+  category = "",
 }: {
   q?: string;
   page?: number;
   pageSize?: number;
+  category?: string;
 }) {
   const term = q.trim();
-  const where = term
-    ? {
-        OR: [{ name: { contains: term } }, { sku: { contains: term } }, { slug: { contains: term } }],
-      }
-    : {};
+  const categorySlug = category.trim();
+  const filters: Prisma.ProductWhereInput[] = [];
+  if (term) {
+    filters.push({
+      OR: [{ name: { contains: term } }, { sku: { contains: term } }, { slug: { contains: term } }],
+    });
+  }
+  if (categorySlug) {
+    filters.push({ categories: { some: { slug: categorySlug } } });
+  }
+  const where: Prisma.ProductWhereInput = filters.length > 0 ? { AND: filters } : {};
   const safePage = Math.max(1, page);
-  const [total, items] = await Promise.all([
+  const [total, items, totalProducts, categoryRows] = await Promise.all([
     prisma.product.count({ where }),
     prisma.product.findMany({
       where,
@@ -464,8 +689,18 @@ export async function getOwnerStock({
         images: { orderBy: { position: "asc" }, select: { url: true, alt: true } },
       },
     }),
+    prisma.product.count(),
+    prisma.category.findMany({
+      orderBy: { position: "asc" },
+      select: { slug: true, name: true, _count: { select: { products: true } } },
+    }),
   ]);
-  return { items, total, page: safePage, pageSize };
+  const categoryCounts = categoryRows.map((row) => ({
+    slug: row.slug,
+    name: row.name,
+    count: row._count.products,
+  }));
+  return { items, total, page: safePage, pageSize, categoryCounts, totalProducts };
 }
 
 export async function getUnseenActivityCount() {

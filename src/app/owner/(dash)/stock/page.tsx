@@ -1,25 +1,38 @@
+import Link from "next/link";
 import { Search } from "lucide-react";
 import { OwnerPager } from "@/components/owner/pager";
 import { StockList } from "@/components/owner/stock-list";
 import { ExportLink } from "@/components/owner/ui";
 import { formatDate } from "@/lib/owner-format";
 import { getOwnerStock } from "@/lib/owner-stats";
+import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
 export default async function OwnerStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string }>;
+  searchParams: Promise<{ q?: string; page?: string; category?: string }>;
 }) {
-  const { q = "", page: pageParam } = await searchParams;
+  const { q = "", page: pageParam, category = "" } = await searchParams;
   const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
-  const data = await getOwnerStock({ q, page, pageSize: 20 });
+  const categorySlug = category.trim();
+  const data = await getOwnerStock({ q, page, pageSize: 20, category: categorySlug });
+  const activeCategory = data.categoryCounts.find((item) => item.slug === categorySlug);
 
   const href = (target: number) => {
     const params = new URLSearchParams();
     if (q) params.set("q", q);
+    if (categorySlug) params.set("category", categorySlug);
     if (target > 1) params.set("page", String(target));
+    const query = params.toString();
+    return `/owner/stock${query ? `?${query}` : ""}`;
+  };
+
+  const chipHref = (slug: string) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (slug) params.set("category", slug);
     const query = params.toString();
     return `/owner/stock${query ? `?${query}` : ""}`;
   };
@@ -55,7 +68,12 @@ export default async function OwnerStockPage({
           </h1>
           <p className="mt-1.5 text-[0.84rem] text-muted">
             {data.total} {data.total === 1 ? "product" : "products"}
-            {q ? ` matching “${q}”` : ""} · updated by the product manager on the desktop app
+            {activeCategory ? ` in ${activeCategory.name}` : ""}
+            {q ? ` matching “${q}”` : ""}
+            {!activeCategory && data.categoryCounts.length > 0
+              ? ` · ${data.totalProducts} in the catalogue`
+              : ""}{" "}
+            · updated by the product manager on the desktop app
           </p>
         </div>
         <ExportLink
@@ -76,6 +94,7 @@ export default async function OwnerStockPage({
             placeholder="Search by name, SKU or slug…"
             className="w-full rounded-full border border-line bg-white/70 py-2.5 pr-4 pl-10 text-[0.84rem] focus:border-forest focus:outline-none"
           />
+          {categorySlug && <input type="hidden" name="category" value={categorySlug} />}
         </label>
         <button
           type="submit"
@@ -85,11 +104,68 @@ export default async function OwnerStockPage({
         </button>
       </form>
 
+      {data.categoryCounts.length > 0 && (
+        <div
+          className="mt-3 flex flex-wrap items-center gap-1.5"
+          role="group"
+          aria-label="Filter by collection"
+        >
+          <Link
+            prefetch={false}
+            href={chipHref("")}
+            aria-current={!activeCategory ? "true" : undefined}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.74rem] font-medium transition-colors",
+              !activeCategory
+                ? "border-forest bg-forest text-cream"
+                : "border-line bg-white/70 text-forest hover:border-forest/30",
+            )}
+          >
+            All
+            <span
+              className={cn(
+                "rounded-full px-1.5 text-[0.62rem]",
+                !activeCategory ? "bg-cream/20 text-cream" : "bg-shell text-muted",
+              )}
+            >
+              {data.totalProducts}
+            </span>
+          </Link>
+          {data.categoryCounts.map((cat) => {
+            const active = activeCategory?.slug === cat.slug;
+            return (
+              <Link
+                key={cat.slug}
+                prefetch={false}
+                href={chipHref(cat.slug)}
+                aria-current={active ? "true" : undefined}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.74rem] font-medium transition-colors",
+                  active
+                    ? "border-forest bg-forest text-cream"
+                    : "border-line bg-white/70 text-forest hover:border-forest/30",
+                )}
+              >
+                {cat.name}
+                <span
+                  className={cn(
+                    "rounded-full px-1.5 text-[0.62rem]",
+                    active ? "bg-cream/20 text-cream" : "bg-shell text-muted",
+                  )}
+                >
+                  {cat.count}
+                </span>
+              </Link>
+            );
+          })}
+        </div>
+      )}
+
       {data.items.length === 0 ? (
         <div className="mt-5 rounded-2xl border border-dashed border-line bg-white/50 px-6 py-14 text-center">
           <p className="font-display text-xl text-forest">No products found</p>
           <p className="mx-auto mt-2 max-w-sm text-[0.82rem] text-muted">
-            Try a different search.
+            Try a different search{activeCategory ? " or collection" : ""}.
           </p>
         </div>
       ) : (

@@ -44,12 +44,15 @@ npm run dev          # http://localhost:3000
 
 Generate a key: `node -e "console.log(require('crypto').randomBytes(24).toString('hex'))"`
 
-## Desktop app — ECD World Manager (Product Manager)
+## Desktop app — ECD World Manager (Staff + Owner modes)
 
-Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.2.2.exe` (Windows x64, ~118 MB)
+Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.3.0.exe` (Windows x64)
 
-The desktop app is **Product Manager only**. Everything the owner needs (dashboard, orders, profit,
-payments, stock overview, worker activity, CSV exports) lives on the online dashboard at `/owner`.
+The login screen has two tabs: **Product manager** (staff account) and **Owner** (owner email/password).
+Staff get shop operations; the Owner tab opens a focused **Pricing & profit** workspace where the
+owner enters each product's buying rate and selling rate and sees profit/margin. Everything else the
+owner needs (dashboard, orders, profit, expenses, credit, stock, team, activity, CSV exports) lives on
+the online dashboard at `/owner`.
 
 ### Features
 
@@ -57,54 +60,74 @@ payments, stock overview, worker activity, CSV exports) lives on the online dash
 | --- | --- |
 | **Record sale** | Counter (POS) entry: pick in-stock products, set quantity and unit price (products with price on request get a price at the counter), choose Cash / Card / Online transfer, optional walk-in customer/phone, complete sale → **stock is reduced immediately**, receipt shows the ECD reference, today's totals by payment method + recent shop sales list. Sales sync as `channel: "shop"` orders and appear on the owner dashboard. |
 | **Orders** | Local cache of website orders + shop sales, live-refreshed. Channel filters (All / Website / Shop), status filter, item checklist to prepare, status dropdown (new → confirmed → packed → shipped → delivered / cancelled) which syncs back to the website and logs worker activity. |
-| **Products** | Search, paginate, add/edit/delete, price or *price on request*, stock count + in/out toggle, collections, published/featured flags, images (upload from PC → WebP, reorder, cover). Cost prices never shown. |
-| **Sidebar** | Record sale / Orders / Products, signed in as name + @username, sync status, **Sync now**, **Sign out** |
+| **Credit** | Udhaar / accounts receivable for companies, schools and regular customers. Create an account (name, contact, phone, address, notes), create a **credit invoice** by picking products and typing the agreed rate (goods go out, stock is reduced immediately, payment is not received), and **print the invoice slip** (shop header, customer, items, rate, totals, previous balance, total due, signature lines) through the Windows print dialog. Record full/partial payments (Cash / Card / Online transfer / Bank transfer) any time; balances update immediately. Works offline with queued ops; references become `ECD-CR-YYYY-NNNN` after sync. |
+| **Expenses** | Record shop money-out: Tea & food, Transport, Bills & rent, Packaging & supplies, Owner withdrawal, Other — amount + note (e.g. 4 cups of tea, owner took rice). Shows today / this month totals and recent entries; pushes to the owner dashboard and reduces net profit. |
+| **Products** | Search, **collection chips with product counts** (filter by collection), paginate, add/edit/delete. **Multiple photos**: the PC upload picker accepts **several images at once** (multi-select), each resized to WebP, reorder/make cover/remove, first is the website gallery cover. **Auto-SKU:** typing a new product name generates a unique serial SKU like `ECD-VTP-001` (editable, never overwrites existing SKUs). **Collections:** searchable, scrollable list with product counts; create your own collection inline and it is auto-selected; new collections sync to the website. Price/on-request, stock count + in/out toggle, published/featured flags. Cost prices are never shown. |
+| **Pricing & profit (Owner tab)** | Owner-only table of every product with **Bought at (cost)** and **Sells at (price)** inputs, live **Profit / unit** and **Margin %**, stock, plus summary cards: stock value at cost, potential profit on stock, average margin. Saving pushes price + cost to the website. Cost prices are never sent to staff devices and staff cost changes are ignored server-side. |
+| **Sidebar** | Staff: Record sale / Orders / Credit / Expenses / Products. Owner: Pricing & profit. Sync status, **Sync now**, **Sign out**. |
 
 ### Access
 
 - Accounts are created by the owner on the online **Team** page (`/owner/team`): name, username and password.
-- Desktop login = **username + password** verified by the website (`POST /api/staff/login`). There is no
+- Staff desktop login = **username + password** verified by the website (`POST /api/staff/login`). There is no
   local PIN, no setup screen and **no Change PIN** option on the desktop — the worker receives their
   username/password from the owner.
+- Owner desktop login = switch to the **Owner** tab and enter the owner email + password
+  (`POST /api/owner/desktop-login`). It shares the owner escalating lockout with the website login and
+  returns a 12-hour `owner-desktop` JWT kept in Electron main memory only. The renderer never receives
+  any token; owner mode shows only Pricing & profit. Cost prices are stripped from all staff snapshots
+  (`costPrice: null`) and the server preserves/ignores cost prices sent by staff sessions.
 - **Session lifetime:** app opens at the login screen; minimizing keeps you signed in; closing and
-  reopening requires signing in again. If the owner pauses or deletes the account, the app signs out
-  automatically on the next heartbeat (every 20s).
-- Presence: a heartbeat updates `lastSeenAt`; the owner sees **Online / Offline**, last login and last
+  reopening requires signing in again. If the owner pauses or deletes a staff account, the app signs out
+  automatically on the next heartbeat (every 20s). Owner mode skips the staff heartbeat (its token lasts
+  12 hours; sign out / relaunch to clear it).
+- Presence: a staff heartbeat updates `lastSeenAt`; the owner sees **Online / Offline**, last login and last
   seen on the Team page (online = seen within 75s).
-- Main process enforces everything: every IPC handler requires a signed-in session, cost prices are
-  stripped from product data (the existing cost is preserved when saving), and the sync key never
-  reaches the renderer.
+- Main process enforces everything: every IPC handler requires a signed-in session, pricing edits require
+  the Owner role, cost prices are stripped from staff product data, and the sync key never reaches the renderer.
 - Sync URL and key are preconfigured in the build (no Settings screen on the shop PC).
 
 ### Offline-first sync
 
-- `%APPDATA%/ECD World Manager/ecdworld.db` (SQLite) holds products, categories and an orders cache
-  (website orders + shop sales; the cache resets once on upgrade to refetch all orders).
-- Editing a product or toggling stock sets a `dirty` flag; deletions are queued in `pending_deletes`;
-  order status changes queue in `pending_order_status`; completed counter sales queue in
-  `pending_sales` (stock already reduced locally). Every sale / status update / edit triggers a sync
-  immediately.
+- `%APPDATA%/ECD World Manager/ecdworld.db` (SQLite) holds products, categories, the orders cache,
+  credit accounts/invoices/payments cache and expense history.
+- Editing a product or toggling stock sets a `dirty` flag; deletions queue in `pending_deletes`; order
+  status changes queue in `pending_order_status`; completed counter sales queue in `pending_sales` (stock
+  already reduced locally); new collections queue in `pending_categories`; expenses queue in
+  `pending_expenses`; credit accounts, invoices and payments queue in their own pending tables (credit
+  invoices reduce local stock immediately). Every action triggers a sync immediately.
 - **Shop sales (`shopSales`):** the desktop sends each pending sale with a `clientId`; the server
   validates stock, creates an order with `channel: "shop"`, `clientRef` (idempotency), status
   `delivered`, decrements tracked product stock, logs `Shop sale ECD-…` activity under the worker and
   returns `saleResults`; desktop removes resolved pending sales from the queue.
+- **New synced ledgers:** `newCategories` creates collections; `expenses` creates validated Expense rows
+  (category whitelist, positive amount, worker from token); `creditAccounts` / `creditInvoices` /
+  `creditPayments` are idempotent via `clientRef` (accounts resolve by id or clientRef), credit invoices
+  validate stock, create `ECD-CR-YYYY-NNNN` references and decrement tracked stock; payments reduce the
+  account balance. Results come back as `expenseResults` and `creditResults`; failed operations surface
+  as a desktop toast and are replaced by the server snapshot on the next refresh.
 - Syncs are **serialized in a queue** — if a sync is already running (launch/background), a save's
   sync runs right behind it instead of being dropped. Edits made while a sync is in flight are
-  preserved when the snapshot is applied and pushed automatically in a follow-up pass (no data loss).
+  preserved when the snapshot is applied and pushed automatically in a follow-up pass (no data loss),
+  including pending collections, expenses and credit rows.
 - **Realtime watcher:** while signed in, main process pings `GET /api/sync/ping` every 2.5s
   (5s when backgrounded, immediate check on window focus). The endpoint returns a cheap revision
-  fingerprint (counts + latest timestamps of orders, products, categories, activity). When the
+  fingerprint covering orders, products, categories, activity, expenses and the credit ledger. When the
   website revision differs (new order → stock decrement, owner update, etc.) or local edits are
-  pending, the app runs a full sync right away and refreshes the open Products page.
+  pending, the app runs a full sync right away and refreshes the open page.
 - On launch and via **Sync now** it POSTs pending changes to `/api/sync`, receives the full product
-  catalogue and replaces its local mirror (server `orders` in the response are ignored).
+  catalogue (owner mode includes cost prices; staff snapshots always return `costPrice: null`), plus
+  categories, recent expenses and the credit ledger; server `orders` in the response are ignored.
 - Offline: changes stay queued locally (`hasPendingChanges` makes the watcher retry); they are
   pushed within seconds of reconnecting.
 - No WebSocket server is needed (Vercel Functions are short-lived and Neon has no push channel):
   the revision ping gives near-instant sync with zero extra hosting. Owner dashboards poll
   `/api/owner/revision` every 5s and soft-refresh themselves when data changes.
-- Product photos: the desktop app uploads to `/api/sync/upload` (sharp → WebP, stored in Postgres
-  `UploadedImage`), served from `/api/images/[id]`. No Blob/object storage needed.
+- Product photos: the desktop app uploads each selected photo to `/api/sync/upload` (sharp → WebP, stored
+  in Postgres `UploadedImage`), served from `/api/images/[id]`; multi-select queues each upload with
+  progress and appends them to the product's gallery in order.
+- **Credit invoice printing:** the desktop renders the slip in a `.print-slip` panel; `Print slip` calls
+  Electron's `webContents.print` and `@media print` CSS hides everything except the invoice slip.
 
 ### Online owner dashboard (`/owner`)
 
@@ -114,15 +137,27 @@ The owner can check the shop from any phone or browser — no install needed:
 - **Overview:** revenue, profit, active orders, stock alerts, revenue chart and payment-method breakdown
   (Cash / Card / Online transfer) for the chosen range - **Last 7 / 30 / 90 days, This month, All time or a
   custom From -> To range picked from a calendar popover** - plus recent orders, worker activity feed, top
-  products, low stock. Custom ranges chart daily (<=31 days), weekly (<=183 days) or monthly.
+  products, low stock. A second row shows **Shop expenses**, **Net profit after expenses** (revenue − cost −
+  expenses) and **Credit outstanding** (unpaid credit invoices minus payments), each linking to its page.
+  Custom ranges chart daily (<=31 days), weekly (<=183 days) or monthly.
 - **Orders:** filter by status AND channel — **Website vs Shop** (pills on desktop, two brand-styled
   dropdowns on mobile), search, open an order (channel badge "Order came from"), change status and
   payment method (logged as "Owner"). CSV export adds a Channel column.
-- **Stock:** read-only list; each product banner is clickable and opens a rounded detail popup (all
-  corners rounded, image gallery, stock/published/featured/sale pills, price, cost price, regular
-  price, full wrapping SKU/slug, last updated, collections, description spanning the full width once
-  duplicates are collapsed, and a "View on website" link). Opening the popup locks background scroll;
-  Esc/backdrop closes and restores it.
+- **Stock:** category count chips (All + every collection with product count) filter the list
+  (`?category=slug`, preserved across pagination/search); each product banner is clickable and opens a
+  rounded detail popup (all corners rounded, multi-image gallery with thumbnails, stock/published/featured/
+  sale pills, price, cost price, regular price, full wrapping SKU/slug, last updated, collections,
+  description spanning the full width once duplicates are collapsed, and a "View on website" link).
+  Opening the popup locks background scroll; Esc/backdrop closes and restores it.
+- **Expenses (`/owner/expenses`):** range tabs (7d/30d/90d/month/all), total spent, biggest category,
+  category breakdown chips, add form (category, amount, note) and deletable expense list with worker +
+  timestamp, plus CSV export. Categories: Tea & food, Transport, Bills & rent, Packaging & supplies,
+  Owner withdrawal, Other. Deducted from net profit on Overview.
+- **Credit (`/owner/credit`):** accounts receivable (Udhaar) summary cards: Outstanding, Credit given,
+  Payments received, Advance/overpaid. Search by company/contact/phone/invoice; each account card shows
+  balance (Owes / Advance / Settled), totals and expandable invoices (reference, items, worker, total) and
+  payments history. Record full/partial payments (Cash / Card / Online transfer / Bank transfer + note)
+  directly from the dashboard; Export CSV gives account balances plus invoice and payment ledgers.
 - **Team (`/owner/team`):** create desktop accounts (name + unique username + password min 8 chars).
   Each member card has **Edit** (change name/username; change password with the current password, or
   click **Reset password** inside the edit popup to set a new password twice without the current one),
@@ -159,26 +194,30 @@ The owner can check the shop from any phone or browser — no install needed:
   serverless + DB stampede; the loading skeleton already gives instant feedback on click.
   Production functions run in `sin1` next to the Neon database (`vercel.json`). `favicon.ico` is
   present (no console 404).
-- **Floating pill navigation** with 5 tabs (Overview / Orders / Stock / Team / Activity) — stacked
-  icons+labels on mobile, pills on desktop (`sm:max-w-none` so all five tabs stay inside the pill).
+- **Floating pill navigation** with 7 tabs (Overview / Orders / Stock / Credit / Expenses / Team /
+  Activity) — stacked icons+labels on mobile (all 7 fit inside the pill), pills on desktop
+  (`sm:max-w-none`).
 - **Pagination everywhere:** shared `OwnerPager` (same style as Stock) with **Prev / page numbers /
-  Next** and *Showing X–Y of Z* on Stock (20/page), Orders (10/page) and Activity (20/page). Page links
-  keep the active filters, channel, search, activity category and member filter; changing a filter
-  resets to page 1.
+  Next** and *Showing X–Y of Z* on Stock (20/page), Orders (10/page), Activity (20/page) and Expenses
+  (25/page). Page links keep the active filters, channel, category, search, range, activity category and
+  member filter; changing a filter resets to page 1.
 - **CSV export:** Export menu on Overview lets you pick the report (summary, revenue by period, orders,
-  payment methods, top products, stock, activity), choose **Current range or Custom From -> To dates** and
-  Download CSV. Export CSV buttons on Orders (respects status/search), Stock (respects search) and Activity.
-  Served by `GET /api/owner/export?type=...&range=...&from=...&to=...&status=...&q=...` (session-gated,
-  UTF-8 BOM for Excel).
+  payment methods, top products, stock, expenses, credit ledger, activity), choose **Current range or
+  Custom From -> To dates** and Download CSV. Export CSV buttons on Orders (respects status/search), Stock
+  (respects search), Expenses, Credit and Activity. Summary export includes expenses, net profit and
+  credit outstanding. Served by `GET /api/owner/export?type=...&range=...&from=...&to=...&status=...&q=...`
+  (session-gated, UTF-8 BOM for Excel).
 - **Installable:** `app/manifest.ts` + icons - on a phone use "Add to Home Screen" to get an app icon and full-screen PWA.
 - **Live:** an open dashboard keeps itself fresh - it polls `/api/owner/revision` every 5s (paused while
-  typing) and soft-refreshes when orders, stock, payments or activity change, including the bell badge
-  and its recent-activity list.
+  typing) and soft-refreshes when orders, stock, payments, expenses, credit or activity change,
+  including the bell badge and its recent-activity list.
 
-**Worker attribution:** every desktop request presents the signed-in staff member's JWT
-(`X-Staff-Token`). The server derives the worker name and `staffId` from that verified account
-(ignoring any worker/staffId fields in the body) and writes an `ActivityLog` row such as
-`Rashid — Updated "Pink Tower" — stock 20 → 18`.
+**Worker attribution:** every desktop request presents its session JWT in `X-Staff-Token` — a staff
+token for Product manager mode or the separate `owner-desktop` token for Owner mode. The server derives
+the worker name and `staffId` from that verified token (ignoring any worker/staffId fields in the body;
+owner actions are written as `Owner` with no staffId) and writes an `ActivityLog` row such as
+`Rashid — Updated "Pink Tower" — stock 20 → 18`, `Expense · Tea & food · PKR 250 · …`,
+`Credit invoice ECD-CR-2026-0001 · …` or `Payment received · …`.
 
 ### Build the installer
 
@@ -187,7 +226,7 @@ cd desktop
 npm install
 # optional: embed the default sync key so the client doesn't have to paste it
 # PowerShell: $env:SYNC_KEY="..."; npm run dist
-npm run dist        # → release/ECD World Manager Setup 1.0.0.exe
+npm run dist        # → release/ECD World Manager Setup <version>.exe (currently 2.3.0)
 npm run dev         # dev mode with hot reload
 ```
 
@@ -196,19 +235,23 @@ The installer is **not code-signed** (no certificate), so Windows SmartScreen sh
 
 ### Sync API (on the website)
 
-Sync endpoints require **both** `Authorization: Bearer <SYNC_KEY>` and
-`X-Staff-Token: <staff JWT from /api/staff/login>` for an active StaffUser. The static key alone
-returns 401. Identity (`worker` / `staffId`) always comes from the verified staff token — body
-values are ignored — and payment methods can only be changed by the owner on the dashboard.
+Sync endpoints require **both** `Authorization: Bearer <SYNC_KEY>` and a verified session in
+`X-Staff-Token`: an active staff JWT from `/api/staff/login` **or** the owner desktop JWT from
+`/api/owner/desktop-login` (12h, Pricing & profit mode). The static key alone returns 401.
+Identity (`worker` / `staffId`) always comes from the verified token — body values are ignored —
+and payment methods can only be changed by the owner on the dashboard. Cost prices are returned in
+snapshots only to the owner token; staff snapshots always contain `costPrice: null` and staff cost
+changes are ignored/preserved server-side.
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/sync` | Connectivity test → `{ ok, counts }` |
 | `GET /api/sync/ping` | Realtime change detector → `{ revision, serverTime }` |
-| `POST /api/sync` | Body `{ since, products[], deletedSlugs[], orderUpdates[{ id, status }], shopSales[{ clientId, items[{ slug, quantity, unitPrice }], paymentMethod, customerName?, phone?, notes? }] }` → applies shop sales (validates stock, creates `channel: "shop"` orders with `clientRef` + verified `staffId`, decrements stock, activity with verified `staffId`), products, deletions, status-only order updates; returns `{ serverTime, revision, saleResults, products, categories, orders (with channel + clientRef), settings }`. **`settings` is whitelisted to public storefront keys only** (announcement, freeDeliveryThreshold, email, phone, whatsappNumber) — never `owner:*`. |
+| `POST /api/sync` | Body `{ since, products[], newCategories[{slug,name,blurb}], deletedSlugs[], orderUpdates[{ id, status }], shopSales[{ clientId, items[{ slug, quantity, unitPrice }], paymentMethod, customerName?, phone?, notes? }], expenses[{ clientRef, category, description, amount, createdAt }], creditAccounts[{ clientRef, name, contactName?, phone?, address?, notes? }], creditInvoices[{ clientRef, accountRef, items[{ slug, quantity, unitPrice }], notes? }], creditPayments[{ clientRef, accountRef, amount, method, note? }] }` → applies new collections; expenses (category whitelist, positive amount, worker from token); credit accounts, stock-validated credit invoices (`ECD-CR-YYYY-NNNN`, stock decrement) and payments (idempotent via `clientRef`); shop sales (stock-validated `channel: "shop"` orders); product upserts (auto-SKU fallback, staff cost ignored, owner cost accepted); deletions; status-only order updates. Returns `{ serverTime, revision, products, categories, orders, settings, expenses, credit: { accounts, invoices, payments }, saleResults, expenseResults, creditResults }`. **`settings` is whitelisted to public storefront keys only** (announcement, freeDeliveryThreshold, email, phone, whatsappNumber) — never `owner:*`. |
 | `POST /api/sync/upload` | multipart `file` (JPEG/PNG/WebP/AVIF/GIF only, ≤12 MB, 25 MP pixel cap) → sharp re-encodes to WebP → `{ url }`; errors are generic |
 | `GET /api/images/[id]` | Serves an uploaded product photo (cuid-checked, safe MIME, nosniff, immutable cache) |
 | `POST /api/staff/login` | Body `{ username, password }` → verifies `StaffUser` (scrypt; unknown usernames still pay scrypt time), escalating lockout (5→1 remaining messages, 6th locks 1 min, next wrong locks 30 min; 429 + `Retry-After`), sets `lastLoginAt`/`lastSeenAt`, returns `{ ok, token, staff }` with `Cache-Control: no-store` |
+| `POST /api/owner/desktop-login` | Body `{ email, password }` → verifies the owner credentials, shares the owner LoginGuard with the website login, returns a 12-hour `owner-desktop` JWT (`{ ok, token, owner }`, `Cache-Control: no-store`, `noindex`); used only by the desktop Owner tab |
 | `POST /api/staff/heartbeat` | Bearer staff token → updates `lastSeenAt`; 401 if account disabled/deleted or its `tokenVersion` changed (password change revokes sessions; desktop force signs out) |
 | `POST /api/staff/logout` | Bearer staff token → clears `lastSeenAt` (offline immediately) |
 | `GET /api/health` | Minimal liveness → `{ ok: true }` only (no counts, errors or infrastructure details) |
@@ -220,10 +263,14 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
 - **Data leak fixed:** the sync snapshot used to return every `Setting` row including the owner's
   scrypt credential hash and email; now only the 5 public storefront keys are ever returned.
 - **Static key alone is useless:** `/api/sync` (GET/POST), `/api/sync/ping`, `/api/sync/upload` all
-  require a valid active staff JWT (`X-Staff-Token`) in addition to `SYNC_KEY`; identity is derived
-  from the token, spoofed `worker`/`staffId` ignored, and desktop order updates cannot touch payment
-  methods. Desktop v2.2.2 sends the token (kept in Electron main memory only, never in the renderer or
-  storage); launch sync happens only after login.
+  require a valid `X-Staff-Token` JWT (active staff session or owner-desktop session) in addition to
+  `SYNC_KEY`; identity is derived from the token, spoofed `worker`/`staffId` ignored, and desktop order
+  updates cannot touch payment methods. Desktop v2.3.0 sends the token from Electron main memory only,
+  never the renderer or storage; launch sync happens only after login.
+- **Owner vs staff pricing boundary:** `/api/owner/desktop-login` issues a separate `owner-desktop`
+  JWT (audience `owner-desktop-session`, its own derived secret, 12h, only after owner password +
+  shared owner LoginGuard). `ownerPricing` IPC handlers require the Owner role; staff product snapshots
+  always return `costPrice: null` and staff product pushes preserve the stored cost server-side.
 - **Escalating login lockout (`LoginGuard` table, hashed IP+username keys, works across serverless
   instances):** attempts 1–5 reply “N of 6 attempts remaining.”; the **6th failure locks for 1 minute**;
   after that first lock, **any single wrong attempt locks for 30 minutes**; a successful sign-in clears
@@ -232,18 +279,21 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
   `RateLimit` budget of 10 requests / 10 min. `clientIp` prefers Vercel's signed-edge
   `x-vercel-forwarded-for`, then `x-forwarded-for` (which Vercel overwrites), then `x-real-ip`.
 - **Sessions:** HS256 JWTs via `jose` with issuer + audience + distinct key derivation per context
-  (`:owner-session` / `:staff-session`); secret must be configured (`OWNER_SESSION_SECRET` or
-  `SYNC_KEY`, ≥16 chars) — no hard-coded fallback. Owner cookie is `HttpOnly`, `Secure` (production),
-  `SameSite=Lax`, path `/`, 30 days. Staff tokens expire in 14 days; heartbeat rejects disabled users.
-- **Password & login hygiene:** staff passwords min 8 chars (scrypt); unknown-username logins spend the
-  changed (password change/edit bumps `tokenVersion` and invalidates existing desktop sessions).
+  (`:owner-session` / `:staff-session` / `:owner-desktop-session`); secret must be configured
+  (`OWNER_SESSION_SECRET` or `SYNC_KEY`, ≥16 chars) — no hard-coded fallback. Owner cookie is
+  `HttpOnly`, `Secure` (production), `SameSite=Lax`, path `/`, 30 days. Staff tokens expire in 14 days;
+  password change/edit bumps `tokenVersion` and invalidates existing desktop sessions; heartbeat
+  rejects disabled users.
 - **Password & login hygiene:** staff passwords min 8 chars (scrypt); unknown-username logins spend the
   same scrypt work as wrong passwords; auth endpoints are `Cache-Control: no-store`.
 - **Input validation:** payment method whitelists on public orders + owner order update (invalid values
-  dropped); order reference collision retried on unique conflict; uploads restricted to raster MIME
-  types with pixel cap and WebP re-encode (SVG rejected, no raw error internals); image route serves
-  whitelisted MIME with `nosniff` + `Content-Security-Policy: default-src 'none'; sandbox`; sync
-  payload arrays capped (500 products/deletions/updates, 200 sales, 50 items per sale).
+  dropped); order reference collision retried on unique conflict; credit invoice reference collision
+  retried; expense categories/amounts and credit payment methods validated; uploads restricted to raster
+  MIME types with pixel cap and WebP re-encode (SVG rejected, no raw error internals); image route serves
+  whitelisted MIME with `nosniff` + `Content-Security-Policy: default-src 'none'; sandbox`; sync payload
+  arrays capped (500 products/deletions/updates, 100 collections, 200 sales/expenses/credit invoices, 300
+  payments, 50 items per sale/invoice). Credit accounts, invoices, payments and expenses are idempotent
+  via unique `clientRef`/`clientId`.
 - **Headers (`next.config.ts`):** CSP (production; includes `script-src-attr 'none'`, `frame-src
   'none'`, `worker-src 'self'`, `manifest-src`, `media-src`, `object-src 'none'`,
   `upgrade-insecure-requests`), `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
@@ -254,17 +304,20 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
   `will-navigate` allowlist (external links open in system browser), all permission requests denied;
   preload exposes no token, localStorage/sessionStorage empty (the only same-origin storage is the
   storefront cart/wishlist).
-- **Verified live:** static-key-only sync GET/POST/ping/upload → 401; forged staff token → 401;
-  snapshot contains no owner keys; spoofed worker/staffId ignored & payment unchanged; SVG upload 415;
-  PNG re-encoded WebP with nosniff; XSS probe rendered as text (no script/img exec); logout → owner
-  APIs 401; cookie flags HttpOnly/Secure/Lax; headers present; owner limiter locks; staff limiter
-  blocks at 10; orders limiter blocks at 10; desktop v2.2.2 synced + recorded a shop sale tied to the
-  verified staff account.
+- **Verified live (v2.3.0):** static-key-only sync GET/POST/ping/upload → 401; forged staff token → 401;
+  snapshot contains no owner keys; spoofed worker/staffId ignored & payment unchanged; staff snapshot
+  `costPrice: null`, staff cost tamper ignored in DB while owner-desktop update set cost 200 → 250;
+  auto-SKU `ECD-VTP-001`/`ECD-VUP-001`; two uploaded photos stored & re-encoded WebP; custom category,
+  expense and credit account/invoice (`ECD-CR-2026-0001`, stock 10 → 8) + payment synced from desktop UI;
+  invoice slip rendered with print button; owner dashboard 7-tab nav, category count chips/filter, expense
+  add/delete, credit payment reduced balance, CSV exports; SVG upload 415; XSS probe rendered as text;
+  logout → owner APIs 401; cookie flags HttpOnly/Secure/Lax; headers present; owner limiter locks; staff
+  limiter blocks at 10; orders limiter blocks at 10; desktop v2.3.0 staff + owner modes verified.
 - **Dependency audit:** desktop `npm audit --omit=dev` → 0 vulnerabilities; website runtime packages
   clean. `npm audit` reports 4 high advisories in Prisma CLI/config build tooling (`deepmerge-ts`,
   `effect`) — not reachable from runtime routes or untrusted input; fixing requires the Prisma 7 major
   upgrade (tracked). CSP keeps `'unsafe-inline'` for scripts/styles required by Next.js inline
-  bootstrap/styles. **Install desktop v2.2.2 — older builds can no longer sync.**
+  bootstrap/styles. **Install desktop v2.3.0.**
 
 ## Ordering rules
 
@@ -282,16 +335,20 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
 ```
 prisma/
   schema.prisma          Product (+ costPrice, stock), Category, ProductImage, Order, OrderItem,
-                         Setting, UploadedImage
+                         StaffUser (tokenVersion), LoginGuard, RateLimit, Expense, CreditAccount,
+                         CreditInvoice (+ items), CreditPayment, ActivityLog, Setting, UploadedImage
   seed.mjs               catalogue + settings
 src/
   app/
     (store)/             storefront (force-dynamic — the build never touches the DB)
-    owner/               online owner dashboard (/owner/login, overview, orders, stock, activity)
+    owner/               online owner dashboard (/owner/login, overview, orders, stock, credit,
+                         expenses, team, activity)
     api/
       orders/            POST - create order, validate stock, decrement stock, log activity
-      owner/export/      GET - session-gated CSV exports (summary, revenue, orders, payments, products, stock, activity)
-      sync/              POST/GET - desktop sync + worker attribution
+      owner/export/      GET - session-gated CSV exports (summary, revenue, orders, payments, products, stock, expenses, credit, activity)
+      owner/desktop-login/ POST - owner desktop JWT for Pricing & profit mode (shared LoginGuard)
+      sync/              POST/GET - desktop sync (staff + owner token), products, categories,
+                         sales, expenses, credit ledger + worker attribution
       sync/ping/         GET - revision fingerprint for the realtime watcher
       owner/revision/    GET - owner-session revision for live dashboard refresh
       sync/upload/       POST — product photo upload

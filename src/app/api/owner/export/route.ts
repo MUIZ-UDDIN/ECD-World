@@ -375,17 +375,115 @@ export async function GET(request: Request) {
     return csvResponse(filename, rows);
   }
 
-  if (type === "summary") {
-    const [orders, products, activeOrders] = await Promise.all([
-      prisma.order.findMany({
-        where: { status: { not: "cancelled" }, ...(createdAt ? { createdAt } : {}) },
-        include: { items: true },
-      }),
-      prisma.product.findMany({ select: { slug: true, costPrice: true, stock: true, inStock: true } }),
-      prisma.order.count({
-        where: { status: { in: ["new", "confirmed", "packed", "shipped"] } },
-      }),
+  if (type === "expenses") {
+    const expenses = await prisma.expense.findMany({
+      where: createdAt ? { createdAt } : {},
+      orderBy: { createdAt: "desc" },
+    });
+    const rows: Row[] = [["Date", "Category", "Description", "Recorded by", "Amount (PKR)"]];
+    let total = 0;
+    for (const expense of expenses) {
+      total += expense.amount;
+      rows.push([
+        localDateTime(new Date(expense.createdAt)),
+        expense.category,
+        expense.description,
+        expense.worker,
+        expense.amount,
+      ]);
+    }
+    rows.push(["Total", "", "", "", total]);
+    return csvResponse(filename, rows);
+  }
+
+  if (type === "credit") {
+    const [accounts, invoices, payments] = await Promise.all([
+      prisma.creditAccount.findMany({ orderBy: { name: "asc" } }),
+      prisma.creditInvoice.findMany({ orderBy: { createdAt: "asc" }, include: { items: true } }),
+      prisma.creditPayment.findMany({ orderBy: { createdAt: "asc" } }),
     ]);
+    const invoiced = new Map<string, number>();
+    const paid = new Map<string, number>();
+    for (const invoice of invoices) {
+      invoiced.set(invoice.accountId, (invoiced.get(invoice.accountId) ?? 0) + invoice.subtotal);
+    }
+    for (const payment of payments) {
+      paid.set(payment.accountId, (paid.get(payment.accountId) ?? 0) + payment.amount);
+    }
+    const rows: Row[] = [
+      [
+        "Account",
+        "Contact",
+        "Phone",
+        "Address",
+        "Credit given (PKR)",
+        "Payments received (PKR)",
+        "Balance due (PKR)",
+      ],
+    ];
+    for (const account of accounts) {
+      const given = invoiced.get(account.id) ?? 0;
+      const received = paid.get(account.id) ?? 0;
+      rows.push([
+        account.name,
+        account.contactName,
+        account.phone,
+        account.address,
+        given,
+        received,
+        given - received,
+      ]);
+    }
+    rows.push([]);
+    rows.push(["Invoice", "Account", "Date", "Recorded by", "Items", "Total (PKR)"]);
+    const accountName = new Map(accounts.map((account) => [account.id, account.name]));
+    for (const invoice of invoices) {
+      rows.push([
+        invoice.reference,
+        accountName.get(invoice.accountId) ?? "",
+        localDateTime(new Date(invoice.createdAt)),
+        invoice.worker,
+        invoice.items
+          .map((item) => `${item.name} × ${item.quantity} @ ${item.unitPrice}`)
+          .join("; "),
+        invoice.subtotal,
+      ]);
+    }
+    rows.push([]);
+    rows.push(["Payment", "Account", "Date", "Method", "Recorded by", "Amount (PKR)", "Note"]);
+    for (const payment of payments) {
+      rows.push([
+        "",
+        accountName.get(payment.accountId) ?? "",
+        localDateTime(new Date(payment.createdAt)),
+        payment.method,
+        payment.worker,
+        payment.amount,
+        payment.note,
+      ]);
+    }
+    return csvResponse(filename, rows);
+  }
+
+  if (type === "summary") {
+    const [orders, products, activeOrders, expenseRow, invoiceTotal, creditPaymentsTotal] =
+      await Promise.all([
+        prisma.order.findMany({
+          where: { status: { not: "cancelled" }, ...(createdAt ? { createdAt } : {}) },
+          include: { items: true },
+        }),
+        prisma.product.findMany({ select: { slug: true, costPrice: true, stock: true, inStock: true } }),
+        prisma.order.count({
+          where: { status: { in: ["new", "confirmed", "packed", "shipped"] } },
+        }),
+        prisma.expense.aggregate({
+          where: createdAt ? { createdAt } : {},
+          _sum: { amount: true },
+          _count: { _all: true },
+        }),
+        prisma.creditInvoice.aggregate({ _sum: { subtotal: true } }),
+        prisma.creditPayment.aggregate({ _sum: { amount: true } }),
+      ]);
     const costBySlug = new Map(products.map((product) => [product.slug, product.costPrice]));
     let revenue = 0;
     let cost = 0;
@@ -420,7 +518,17 @@ export async function GET(request: Request) {
       ["Metric", "Value"],
       ["Revenue (PKR)", revenue],
       ["Cost of goods (PKR)", cost],
-      ["Profit (PKR)", revenue - cost],
+      ["Gross profit (PKR)", revenue - cost],
+      ["Shop expenses (PKR)", expenseRow._sum.amount ?? 0],
+      ["Expenses entries", expenseRow._count._all],
+      [
+        "Net profit after expenses (PKR)",
+        revenue - cost - (expenseRow._sum.amount ?? 0),
+      ],
+      [
+        "Credit outstanding (PKR)",
+        (invoiceTotal._sum.subtotal ?? 0) - (creditPaymentsTotal._sum.amount ?? 0),
+      ],
       ["Orders in range", orders.length],
       ["Average order value (PKR)", orders.length ? Math.round(revenue / orders.length) : 0],
       [

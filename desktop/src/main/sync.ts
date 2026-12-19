@@ -4,7 +4,13 @@ import {
   getSetting,
   getSettings,
   hasPendingChanges,
+  pendingCategories,
+  pendingCategorySlugs,
+  pendingCreditAccounts,
+  pendingCreditInvoices,
+  pendingCreditPayments,
   pendingDeletes,
+  pendingExpenses,
   pendingOrderUpdates,
   pendingSales,
   removePendingSales,
@@ -89,6 +95,16 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
   const deletes = pendingDeletes();
   const statusUpdates = pendingOrderUpdates();
   const sales = pendingSales();
+  const categoriesToPush = pendingCategories();
+  const categorySlugs = pendingCategorySlugs();
+  const expensesToPush = pendingExpenses();
+  const creditAccountsToPush = pendingCreditAccounts();
+  const creditInvoicesToPush = pendingCreditInvoices();
+  const creditPaymentsToPush = pendingCreditPayments();
+  const expenseIds = expensesToPush.map((item) => item.clientRef);
+  const creditAccountIds = creditAccountsToPush.map((item) => item.clientRef);
+  const creditInvoiceIds = creditInvoicesToPush.map((item) => item.clientRef);
+  const creditPaymentIds = creditPaymentsToPush.map((item) => item.clientRef);
 
   const productStamps: Record<string, string> = {};
   for (const product of dirty) productStamps[product.slug] = product.updatedAt;
@@ -100,6 +116,7 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
     worker: worker || "Product manager",
     staffId: staffId || "",
     products: dirty.map(toServerProduct),
+    newCategories: categoriesToPush,
     deletedSlugs: deletes,
     orderUpdates: statusUpdates.map((update) => ({ id: update.id, status: update.status })),
     shopSales: sales.map((sale) => ({
@@ -114,6 +131,10 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
       phone: sale.phone,
       notes: sale.notes,
     })),
+    expenses: expensesToPush,
+    creditAccounts: creditAccountsToPush,
+    creditInvoices: creditInvoicesToPush,
+    creditPayments: creditPaymentsToPush,
   };
 
   try {
@@ -131,11 +152,28 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
       products?: unknown[];
       categories?: unknown[];
       orders?: unknown[];
+      expenses?: unknown[];
+      credit?: {
+        accounts: unknown[];
+        invoices: unknown[];
+        payments: unknown[];
+      };
       saleResults?: { clientId: string; ok: boolean; orderId?: string; reference?: string; error?: string }[];
+      expenseResults?: { clientRef: string; ok: boolean; error?: string }[];
+      creditResults?: {
+        accounts: { clientRef: string; ok: boolean; error?: string }[];
+        invoices: { clientRef: string; ok: boolean; error?: string }[];
+        payments: { clientRef: string; ok: boolean; error?: string }[];
+      };
     };
 
     if (response.status === 401) {
-      return { ok: false, error: "The sync key was rejected.", pushed: 0, at };
+      return {
+        ok: false,
+        error: data.error?.includes("sign-in") ? "Your session expired. Sign in again." : "The sync key was rejected.",
+        pushed: 0,
+        at,
+      };
     }
     if (!response.ok) {
       return {
@@ -150,6 +188,11 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
       productStamps,
       deletedSlugs: deletes,
       orderStatusStamps,
+      categorySlugs,
+      expenseIds,
+      creditAccountIds,
+      creditInvoiceIds,
+      creditPaymentIds,
     });
     const saleResults = data.saleResults ?? [];
     removePendingSales(
@@ -160,12 +203,36 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
     setSetting("lastSyncAt", new Date().toISOString());
     if (data.revision) setSetting("lastRevision", data.revision);
 
+    const errors: string[] = [];
+    for (const result of data.expenseResults ?? []) {
+      if (!result.ok && result.error) errors.push(result.error);
+    }
+    for (const group of [
+      data.creditResults?.accounts ?? [],
+      data.creditResults?.invoices ?? [],
+      data.creditResults?.payments ?? [],
+    ]) {
+      for (const result of group) {
+        if (!result.ok && result.error) errors.push(result.error);
+      }
+    }
+
     return {
       ok: true,
-      pushed: dirty.length + deletes.length + statusUpdates.length + sales.length,
+      pushed:
+        dirty.length +
+        deletes.length +
+        statusUpdates.length +
+        sales.length +
+        categoriesToPush.length +
+        expensesToPush.length +
+        creditAccountsToPush.length +
+        creditInvoicesToPush.length +
+        creditPaymentsToPush.length,
       serverTime: data.serverTime,
       at,
       saleResults,
+      errors,
     };
   } catch (error) {
     return {

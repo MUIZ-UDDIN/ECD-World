@@ -173,3 +173,86 @@ model ActivityLog {
   @@index([read])
   @@index([staffId])
 }
+
+/// Shop expenses (tea/food for workers, transport, bills, owner withdrawals).
+model Expense {
+  id          String   @id @default(cuid())
+  /// Client-generated id for offline entries (idempotency).
+  clientRef   String?  @unique
+  category    String
+  description String   @default("")
+  amount      Int
+  worker      String   @default("")
+  staffId     String?
+  createdAt   DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([category])
+  @@index([staffId])
+}
+
+/// Business/school/person who buys on credit and settles later.
+model CreditAccount {
+  id          String          @id @default(cuid())
+  clientRef   String?         @unique
+  name        String
+  contactName String          @default("")
+  phone       String          @default("")
+  address     String          @default("")
+  notes       String          @default("")
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  invoices    CreditInvoice[]
+  payments    CreditPayment[]
+
+  @@index([name])
+}
+
+/// Credit sale invoice (goods handed over now, payment later).
+model CreditInvoice {
+  id         String              @id @default(cuid())
+  clientRef  String?             @unique
+  reference  String              @unique
+  accountId  String
+  account    CreditAccount       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  worker     String              @default("")
+  staffId    String?
+  notes      String              @default("")
+  subtotal   Int                 @default(0)
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+  items      CreditInvoiceItem[]
+
+  @@index([accountId])
+  @@index([createdAt])
+}
+
+model CreditInvoiceItem {
+  id          String        @id @default(cuid())
+  invoiceId   String
+  invoice     CreditInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  productId   String?
+  productSlug String
+  name        String
+  quantity    Int
+  unitPrice   Int
+
+  @@index([invoiceId])
+}
+
+/// Payments received against a credit account (settles oldest balance first).
+model CreditPayment {
+  id        String        @id @default(cuid())
+  clientRef String?       @unique
+  accountId String
+  account   CreditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  worker    String        @default("")
+  staffId   String?
+  amount    Int
+  method    String        @default("Cash")
+  note      String        @default("")
+  createdAt DateTime      @default(now())
+
+  @@index([accountId])
+  @@index([createdAt])
+}

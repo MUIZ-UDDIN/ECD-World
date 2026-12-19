@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { Banknote, Download, Globe, Store } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { STATUS_LABELS, STATUS_STYLES } from "@/lib/owner-format";
@@ -64,15 +65,17 @@ export function StatCard({
   hint,
   icon,
   tone = "default",
+  href,
 }: {
   label: string;
   value: string;
   hint?: string;
   icon?: ReactNode;
   tone?: "default" | "good" | "warn";
+  href?: string;
 }) {
-  return (
-    <div className="rounded-2xl border border-line bg-white/70 p-4 sm:p-5">
+  const body = (
+    <>
       <div className="flex items-center justify-between gap-2">
         <p className="text-[0.6rem] font-semibold tracking-[0.16em] text-muted uppercase">{label}</p>
         {icon}
@@ -86,6 +89,18 @@ export function StatCard({
         {value}
       </p>
       {hint && <p className="mt-2 text-[0.7rem] leading-snug text-muted">{hint}</p>}
-    </div>
+    </>
+  );
+  const classes = "block rounded-2xl border border-line bg-white/70 p-4 sm:p-5";
+  return href ? (
+    <Link
+      href={href}
+      prefetch={false}
+      className={cn(classes, "transition-colors hover:border-forest/30 hover:bg-white")}
+    >
+      {body}
+    </Link>
+  ) : (
+    <div className={classes}>{body}</div>
   );
 }
