@@ -60,6 +60,16 @@ Newest first. One entry per working session.
   SYNC_KEY embedded); old 2.5.0 installer removed. Local Electron e2e reported no page/console
   errors; cleanup left DB at `[52 products, 5 categories, 1 staff, 1 owner, 1 expense, 6 expense
   categories, 2 credit accounts, 4 payment methods, 2 orders]`.
+- **Production verified live on `7ea6bb2` (`https://ecd-world.vercel.app`):** mobile 390×720 Credit
+  payment picker near bottom nav opened **up** (`bottom-full`, panel top 376 / bottom 554 vs navTop
+  654, trigger 560–591, max-height 543px, last option clickable; clicking “Online transfer” selected
+  it); mobile Expenses category picker near bottom nav opened **up** (panel 215–453 vs navTop 654,
+  trigger 459–490, 6 options, last option clickable; inline add “V15 Prod Cat” → selected → trash
+  remove → fallback “Tea & food”, DB row created then removed); desktop 1280×1200 picker opened
+  **down** (panel 563–741 below trigger bottom 557, navTop 1136); desktop 1280×760 near bottom
+  opened **up** (panel 342–520 above trigger top 526, navTop 696); all `fitsAboveNav`/`withinTop`/
+  option hit-tests true; console errors none. Final DB `[52,5,1,1,1,6,2,4,2]`, methods `Cash, Card,
+  Online transfer, Bank transfer`, 6 default expense categories, zero V15 categories/guards left.
 
 ---
 
