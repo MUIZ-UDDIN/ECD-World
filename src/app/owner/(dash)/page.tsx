@@ -2,19 +2,25 @@ import Link from "next/link";
 import {
   ArrowUpRight,
   Banknote,
-  ClipboardList,
   History,
   PackageX,
   PiggyBank,
-  Receipt,
-  TrendingUp,
   Wallet,
 } from "lucide-react";
 import { CustomRangePicker } from "@/components/owner/custom-range-picker";
 import { ExportMenu } from "@/components/owner/export-menu";
+import { OwnerCreditPanel } from "@/components/owner/owner-credit-panel";
+import { OwnerExpensesPanel } from "@/components/owner/owner-expenses-panel";
 import { ChannelPill, PaymentPill, StatCard, StatusPill } from "@/components/owner/ui";
+import { getExpenseCategories } from "@/lib/expense-categories";
 import { formatPrice, timeAgo } from "@/lib/owner-format";
-import { getOwnerDashboard, parseRangeSelection, RANGE_OPTIONS } from "@/lib/owner-stats";
+import {
+  getOwnerCredit,
+  getOwnerDashboard,
+  getOwnerExpenses,
+  parseRangeSelection,
+  RANGE_OPTIONS,
+} from "@/lib/owner-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -31,7 +37,12 @@ export default async function OwnerDashboardPage({
 }) {
   const params = await searchParams;
   const selection = parseRangeSelection(params);
-  const stats = await getOwnerDashboard(selection);
+  const [stats, expenseData, expenseCategories, creditData] = await Promise.all([
+    getOwnerDashboard(selection),
+    getOwnerExpenses({ selection, page: 1, pageSize: 30 }),
+    getExpenseCategories(),
+    getOwnerCredit({}),
+  ]);
   const max = Math.max(...stats.series.map((day) => day.revenue), 1);
   const alerts = stats.outOfStock + stats.lowStockCount;
   const seriesTotal = stats.series.reduce((sum, day) => sum + day.revenue, 0);
@@ -103,29 +114,22 @@ export default async function OwnerDashboardPage({
         <StatCard
           label="Revenue"
           value={formatPrice(stats.revenue)}
-          hint={`${stats.rangeOrders} ${stats.rangeOrders === 1 ? "order" : "orders"} · avg ${formatPrice(stats.avgOrder)}`}
+          hint={`${stats.rangeOrders} ${stats.rangeOrders === 1 ? "order" : "orders"} · ${stats.activeOrders} active · avg ${formatPrice(stats.avgOrder)}`}
           icon={<Banknote className="size-4 text-forest" />}
         />
         <StatCard
-          label="Profit"
-          value={formatPrice(stats.profit)}
-          hint={
-            stats.costCoverage.total === 0
-              ? "No priced orders in this range"
-              : stats.costCoverage.known < stats.costCoverage.total
-                ? `Cost price set for ${stats.costCoverage.known} of ${stats.costCoverage.total} sold items`
-                : "Revenue minus cost price"
-          }
-          tone={stats.profit >= 0 ? "good" : "warn"}
-          icon={<TrendingUp className="size-4 text-pine" />}
+          label="Net profit after expenses"
+          value={formatPrice(stats.netProfit)}
+          hint={`Gross ${formatPrice(stats.profit)} − expenses ${formatPrice(stats.expensesTotal)} (${stats.expenseCount} ${stats.expenseCount === 1 ? "entry" : "entries"})`}
+          tone={stats.netProfit >= 0 ? "good" : "warn"}
+          icon={<PiggyBank className="size-4 text-pine" />}
         />
         <StatCard
-          label="Active orders"
-          value={String(stats.activeOrders)}
-          hint={`${stats.rangeOrders} ${stats.rangeOrders === 1 ? "order" : "orders"} in ${
-            stats.range.key === "custom" ? "this range" : stats.range.label.toLowerCase()
-          }`}
-          icon={<ClipboardList className="size-4 text-forest" />}
+          label="Credit outstanding"
+          value={formatPrice(stats.creditOutstanding)}
+          hint={`${stats.creditAccountsCount} active credit ${stats.creditAccountsCount === 1 ? "account" : "accounts"} · payments below`}
+          tone={stats.creditOutstanding > 0 ? "warn" : "default"}
+          icon={<Wallet className="size-4 text-forest" />}
         />
         <StatCard
           label="Stock alerts"
@@ -134,32 +138,6 @@ export default async function OwnerDashboardPage({
           tone={alerts > 0 ? "warn" : "default"}
           icon={<PackageX className="size-4" />}
           href="/owner/stock"
-        />
-      </div>
-
-      <div className="mt-3 grid gap-3 sm:grid-cols-3">
-        <StatCard
-          label="Shop expenses"
-          value={formatPrice(stats.expensesTotal)}
-          hint={`${stats.expenseCount} ${stats.expenseCount === 1 ? "entry" : "entries"} · ${stats.range.label.toLowerCase()} · tea, food, bills, owner withdrawals`}
-          icon={<Receipt className="size-4 text-clay" />}
-          href="/owner/expenses"
-        />
-        <StatCard
-          label="Net profit after expenses"
-          value={formatPrice(stats.netProfit)}
-          hint={`Revenue ${formatPrice(stats.revenue)} − cost ${formatPrice(stats.cost)} − expenses ${formatPrice(stats.expensesTotal)}`}
-          tone={stats.netProfit >= 0 ? "good" : "warn"}
-          icon={<PiggyBank className="size-4 text-pine" />}
-          href="/owner/expenses"
-        />
-        <StatCard
-          label="Credit outstanding"
-          value={formatPrice(stats.creditOutstanding)}
-          hint={`${stats.creditAccountsCount} credit ${stats.creditAccountsCount === 1 ? "account" : "accounts"} · unpaid invoices due later`}
-          tone={stats.creditOutstanding > 0 ? "warn" : "default"}
-          icon={<Wallet className="size-4 text-forest" />}
-          href="/owner/credit"
         />
       </div>
 
@@ -393,6 +371,15 @@ export default async function OwnerDashboardPage({
             </ul>
           )}
         </div>
+      </div>
+
+      <div className="mt-4 grid gap-4 lg:grid-cols-2">
+        <OwnerCreditPanel accounts={creditData.accounts} totals={creditData.totals} />
+        <OwnerExpensesPanel
+          data={expenseData}
+          categories={expenseCategories}
+          selection={selection}
+        />
       </div>
     </div>
   );

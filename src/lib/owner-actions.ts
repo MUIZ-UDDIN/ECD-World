@@ -6,10 +6,11 @@ import { headers } from "next/headers";
 import { prisma } from "@/lib/db";
 import {
   createOwnerSession,
+  currentOwner,
   destroyOwnerSession,
   ownerConfigured,
   requireOwner,
-  verifyOwnerCredentials,
+  verifyOwnerLogin,
 } from "@/lib/owner-auth";
 import { clientIp } from "@/lib/rate-limit";
 import {
@@ -18,7 +19,13 @@ import {
   loginGuardKey,
   recordLoginFailure,
 } from "@/lib/login-guard";
-import { parseCreditPaymentMethod, parseExpenseCategory, parseRupees } from "@/lib/ledger";
+import { parseCreditPaymentMethod, parseRupees } from "@/lib/ledger";
+import { allocateCreditPayment } from "@/lib/credit-ledger";
+import {
+  addExpenseCategory,
+  getExpenseCategoryNames,
+  removeExpenseCategory,
+} from "@/lib/expense-categories";
 
 export type OwnerLoginState = { error?: string } | null;
 
@@ -41,17 +48,18 @@ export async function ownerLoginAction(
     return { error: guard.message };
   }
 
-  if (!(await verifyOwnerCredentials(email, password))) {
+  const owner = await verifyOwnerLogin(email, password);
+  if (!owner) {
     const failure = await recordLoginFailure(guardKey);
     return {
       error: failure.locked
         ? failure.message
-        : `Those details don't match the owner account. ${failure.message}`,
+        : `Those details don't match an owner account. ${failure.message}`,
     };
   }
 
   await clearLoginGuard(guardKey);
-  await createOwnerSession();
+  await createOwnerSession(owner);
   redirect("/owner");
 }
 
@@ -142,19 +150,34 @@ export async function ownerUpdateOrderAction(formData: FormData) {
 
 /* --------------------------------------------------------------- expenses --- */
 
+export async function ownerAddExpenseCategoryAction(formData: FormData) {
+  await requireOwner();
+  await addExpenseCategory(String(formData.get("name") ?? ""));
+  revalidatePath("/owner", "layout");
+}
+
+export async function ownerRemoveExpenseCategoryAction(formData: FormData) {
+  await requireOwner();
+  await removeExpenseCategory(String(formData.get("name") ?? ""));
+  revalidatePath("/owner", "layout");
+}
+
 export async function ownerAddExpenseAction(formData: FormData) {
   await requireOwner();
-  const category = parseExpenseCategory(formData.get("category"));
+  const owner = await currentOwner();
+  const worker = owner?.name || "Owner";
+  const category = String(formData.get("category") ?? "").trim();
+  const active = await getExpenseCategoryNames();
   const amount = parseRupees(formData.get("amount"));
   const description = String(formData.get("description") ?? "").trim().slice(0, 300);
-  if (!category || !amount) return;
+  if (!active.includes(category) || !amount) return;
   const expense = await prisma.expense.create({
-    data: { category, amount, description, worker: "Owner" },
+    data: { category, amount, description, worker },
     select: { id: true },
   });
   await prisma.activityLog.create({
     data: {
-      worker: "Owner",
+      worker,
       action: "expense.created",
       entity: "expense",
       entityId: expense.id,
@@ -179,27 +202,70 @@ export async function ownerDeleteExpenseAction(formData: FormData) {
 
 export async function ownerRecordCreditPaymentAction(formData: FormData) {
   await requireOwner();
+  const owner = await currentOwner();
   const accountId = String(formData.get("accountId") ?? "").trim();
   const amount = parseRupees(formData.get("amount"));
   const method = parseCreditPaymentMethod(formData.get("method")) ?? "Cash";
   const note = String(formData.get("note") ?? "").trim().slice(0, 300);
+  const itemRefs = formData
+    .getAll("itemRefs")
+    .map((value) => String(value).trim())
+    .filter(Boolean)
+    .slice(0, 200);
   if (!accountId || !amount) return;
   const account = await prisma.creditAccount.findUnique({
     where: { id: accountId },
     select: { id: true, name: true },
   });
   if (!account) return;
-  const payment = await prisma.creditPayment.create({
-    data: { accountId: account.id, amount, method, note, worker: "Owner" },
-    select: { id: true },
+  const result = await allocateCreditPayment({
+    accountId: account.id,
+    amount,
+    method,
+    note,
+    worker: owner?.name || "Owner",
+    staffId: null,
+    itemRefs,
+  });
+  if (!result.ok) return;
+  const paidNames = [...new Set(result.allocations.map((item) => item.itemName))].join(", ");
+  await prisma.activityLog.create({
+    data: {
+      worker: owner?.name || "Owner",
+      action: "credit.payment.received",
+      entity: "creditPayment",
+      entityId: result.paymentId,
+      summary: `Payment received · ${account.name} · PKR ${amount.toLocaleString("en-PK")} · ${method}${
+        paidNames ? ` · for ${paidNames}` : result.unallocated > 0 ? " · advance" : ""
+      }`.slice(0, 300),
+      read: true,
+    },
+  });
+  revalidatePath("/owner", "layout");
+}
+
+export async function ownerArchiveCreditAccountAction(formData: FormData) {
+  await requireOwner();
+  const owner = await currentOwner();
+  const accountId = String(formData.get("accountId") ?? "").trim();
+  const archived = String(formData.get("archived") ?? "1") !== "0";
+  if (!accountId) return;
+  const account = await prisma.creditAccount.findUnique({
+    where: { id: accountId },
+    select: { id: true, name: true, archived: true },
+  });
+  if (!account || account.archived === archived) return;
+  await prisma.creditAccount.update({
+    where: { id: account.id },
+    data: { archived, archivedAt: archived ? new Date() : null },
   });
   await prisma.activityLog.create({
     data: {
-      worker: "Owner",
-      action: "credit.payment.received",
-      entity: "creditPayment",
-      entityId: payment.id,
-      summary: `Payment received · ${account.name} · PKR ${amount.toLocaleString("en-PK")} · ${method}`.slice(0, 300),
+      worker: owner?.name || "Owner",
+      action: archived ? "credit.account.archived" : "credit.account.restored",
+      entity: "creditAccount",
+      entityId: account.id,
+      summary: `${archived ? "Removed credit account" : "Restored credit account"} “${account.name}”`,
       read: true,
     },
   });

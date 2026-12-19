@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { ownerConfigured, verifyOwnerCredentials } from "@/lib/owner-auth";
+import { ownerConfigured, verifyOwnerLogin } from "@/lib/owner-auth";
 import { signOwnerDesktopToken } from "@/lib/owner-desktop-auth";
 import { clientIp } from "@/lib/rate-limit";
 import {
@@ -52,13 +52,14 @@ export async function POST(request: Request) {
     );
   }
 
-  if (!(await verifyOwnerCredentials(email, password))) {
+  const owner = await verifyOwnerLogin(email, password);
+  if (!owner) {
     const failure = await recordLoginFailure(guardKey);
     return NextResponse.json(
       {
         error: failure.locked
           ? failure.message
-          : `Those details don't match the owner account. ${failure.message}`,
+          : `Those details don't match an owner account. ${failure.message}`,
       },
       {
         status: failure.locked ? 429 : 401,
@@ -70,12 +71,12 @@ export async function POST(request: Request) {
   }
 
   await clearLoginGuard(guardKey);
-  const token = await signOwnerDesktopToken(email.toLowerCase());
+  const token = await signOwnerDesktopToken(owner);
   return NextResponse.json(
     {
       ok: true,
       token,
-      owner: { name: "Owner", username: "owner" },
+      owner: { name: owner.name, username: "owner" },
     },
     { headers: NO_STORE },
   );

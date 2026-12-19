@@ -10,26 +10,45 @@ function secret() {
   return sessionSecret("owner-desktop-session");
 }
 
+export type OwnerDesktopIdentity = {
+  id: string;
+  name: string;
+  email: string;
+  tokenVersion: number;
+};
+
 /** Short-lived owner token for the desktop app's Pricing & profit mode. */
-export async function signOwnerDesktopToken(email: string) {
-  return new SignJWT({ role: OWNER_DESKTOP_ROLE, email })
+export async function signOwnerDesktopToken(owner: OwnerDesktopIdentity) {
+  return new SignJWT({
+    role: OWNER_DESKTOP_ROLE,
+    email: owner.email,
+    name: owner.name,
+    version: owner.tokenVersion,
+  })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(JWT_ISSUER)
     .setAudience(AUDIENCE)
-    .setSubject("owner")
+    .setSubject(owner.id)
     .setIssuedAt()
     .setExpirationTime("12h")
     .sign(secret());
 }
 
-export async function verifyOwnerDesktopToken(token: string) {
+export async function verifyOwnerDesktopToken(
+  token: string,
+): Promise<OwnerDesktopIdentity | null> {
   try {
     const { payload } = await jwtVerify(token, secret(), {
       issuer: JWT_ISSUER,
       audience: AUDIENCE,
     });
-    if (payload.role !== OWNER_DESKTOP_ROLE || payload.sub !== "owner") return null;
-    return { email: String(payload.email ?? "") };
+    if (payload.role !== OWNER_DESKTOP_ROLE || typeof payload.sub !== "string") return null;
+    return {
+      id: payload.sub,
+      email: String(payload.email ?? ""),
+      name: String(payload.name ?? "Owner"),
+      tokenVersion: typeof payload.version === "number" ? payload.version : 0,
+    };
   } catch {
     return null;
   }

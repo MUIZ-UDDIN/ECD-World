@@ -3,8 +3,8 @@ import { Search } from "lucide-react";
 import { OwnerPager } from "@/components/owner/pager";
 import { StockList } from "@/components/owner/stock-list";
 import { ExportLink } from "@/components/owner/ui";
-import { formatDate } from "@/lib/owner-format";
-import { getOwnerStock } from "@/lib/owner-stats";
+import { formatDate, formatPrice } from "@/lib/owner-format";
+import { getOwnerCategoryGroups, getOwnerStock } from "@/lib/owner-stats";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -17,7 +17,10 @@ export default async function OwnerStockPage({
   const { q = "", page: pageParam, category = "" } = await searchParams;
   const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
   const categorySlug = category.trim();
-  const data = await getOwnerStock({ q, page, pageSize: 20, category: categorySlug });
+  const [data, groups] = await Promise.all([
+    getOwnerStock({ q, page, pageSize: 20, category: categorySlug }),
+    getOwnerCategoryGroups(),
+  ]);
   const activeCategory = data.categoryCounts.find((item) => item.slug === categorySlug);
 
   const href = (target: number) => {
@@ -159,6 +162,103 @@ export default async function OwnerStockPage({
             );
           })}
         </div>
+      )}
+
+      {groups.length > 0 && (
+        <details className="group mt-4 rounded-2xl border border-line bg-white/70">
+          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 marker:hidden sm:px-5">
+            <span>
+              <span className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
+                Browse collections &amp; products
+              </span>
+              <span className="mt-0.5 block text-[0.72rem] text-muted">
+                Expand to see the stock and products inside each collection
+              </span>
+            </span>
+            <span className="text-[0.76rem] font-medium text-forest">
+              <span className="group-open:hidden">Expand ＋</span>
+              <span className="hidden group-open:inline">Collapse −</span>
+            </span>
+          </summary>
+          <div className="space-y-2 border-t border-line p-3 sm:p-4">
+            {groups.map((group) => {
+              const open = activeCategory?.slug === group.slug;
+              return (
+                <details
+                  key={group.slug}
+                  open={open}
+                  className="group/col rounded-xl border border-line bg-cream/40"
+                >
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-2.5 marker:hidden">
+                    <span className="flex items-center gap-2 text-[0.82rem] font-medium text-forest">
+                      {group.name}
+                      <span className="rounded-full bg-shell px-2 py-0.5 text-[0.64rem] text-muted">
+                        {group.count}
+                      </span>
+                    </span>
+                    <span className="flex items-center gap-2 text-[0.7rem] text-muted">
+                      <span className="hidden group-open/col:inline">{group.count} products</span>
+                      <span className="text-forest">
+                        <span className="group-open/col:hidden">Show ＋</span>
+                        <span className="hidden group-open/col:inline">Hide −</span>
+                      </span>
+                    </span>
+                  </summary>
+                  <div className="border-t border-line px-3.5 py-3">
+                    {group.products.length === 0 ? (
+                      <p className="text-[0.76rem] text-muted">No products in this collection yet.</p>
+                    ) : (
+                      <>
+                        <ul className="grid gap-2 sm:grid-cols-2">
+                          {group.products.map((product) => (
+                            <li
+                              key={product.slug}
+                              className="flex items-center justify-between gap-2 rounded-xl border border-line bg-white/70 px-3 py-2"
+                            >
+                              <div className="min-w-0">
+                                <p className="truncate text-[0.78rem] font-medium text-ink">
+                                  {product.name}
+                                </p>
+                                <p className="truncate text-[0.64rem] text-muted">
+                                  {product.sku ? `${product.sku} · ` : ""}
+                                  {product.price === null ? "On request" : formatPrice(product.price)}
+                                  {!product.published ? " · Draft" : ""}
+                                </p>
+                              </div>
+                              <span
+                                className={cn(
+                                  "shrink-0 rounded-full border px-2 py-0.5 text-[0.62rem] font-medium whitespace-nowrap",
+                                  !product.inStock
+                                    ? "border-clay/30 bg-blush/40 text-clay"
+                                    : product.stock !== null && product.stock <= 5
+                                      ? "border-clay/25 bg-cream text-clay"
+                                      : "border-moss/30 bg-moss/10 text-pine",
+                                )}
+                              >
+                                {!product.inStock
+                                  ? "Out"
+                                  : product.stock === null
+                                    ? "Untracked"
+                                    : `${product.stock} left`}
+                              </span>
+                            </li>
+                          ))}
+                        </ul>
+                        <Link
+                          prefetch={false}
+                          href={chipHref(group.slug)}
+                          className="mt-2 inline-flex text-[0.72rem] font-medium text-forest hover:text-clay"
+                        >
+                          Open {group.name} in stock list →
+                        </Link>
+                      </>
+                    )}
+                  </div>
+                </details>
+              );
+            })}
+          </div>
+        </details>
       )}
 
       {data.items.length === 0 ? (

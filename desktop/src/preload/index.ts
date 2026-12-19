@@ -53,6 +53,9 @@ const api: EcdApi = {
   expenses: {
     list: () => ipcRenderer.invoke("expenses:list"),
     create: (input) => ipcRenderer.invoke("expenses:create", input),
+    categories: () => ipcRenderer.invoke("expenses:categories"),
+    addCategory: (name) => ipcRenderer.invoke("expenses:addCategory", name),
+    removeCategory: (name) => ipcRenderer.invoke("expenses:removeCategory", name),
   },
 
   credit: {
@@ -60,6 +63,7 @@ const api: EcdApi = {
     createAccount: (input) => ipcRenderer.invoke("credit:createAccount", input),
     createInvoice: (input) => ipcRenderer.invoke("credit:createInvoice", input),
     recordPayment: (input) => ipcRenderer.invoke("credit:recordPayment", input),
+    archiveAccount: (args) => ipcRenderer.invoke("credit:archiveAccount", args),
   },
 
   printPage: () => ipcRenderer.invoke("app:print"),

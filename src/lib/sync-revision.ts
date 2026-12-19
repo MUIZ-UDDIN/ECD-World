@@ -26,6 +26,10 @@ type OwnerRow = BaseRow & {
   credit_invoice_max: Date | string | null;
   credit_payment_count: bigint | number;
   credit_payment_max: Date | string | null;
+  expense_category_count: bigint | number;
+  expense_category_max: Date | string | null;
+  owner_count: bigint | number;
+  owner_max: Date | string | null;
 };
 
 function stamp(value: Date | string | null) {
@@ -61,7 +65,9 @@ export async function getSyncRevision(): Promise<string> {
       (SELECT COUNT(*) FROM "CreditInvoice") AS credit_invoice_count,
       (SELECT MAX("createdAt") FROM "CreditInvoice") AS credit_invoice_max,
       (SELECT COUNT(*) FROM "CreditPayment") AS credit_payment_count,
-      (SELECT MAX("createdAt") FROM "CreditPayment") AS credit_payment_max
+      (SELECT MAX("createdAt") FROM "CreditPayment") AS credit_payment_max,
+      (SELECT COUNT(*) FROM "ExpenseCategory") AS expense_category_count,
+      (SELECT MAX("createdAt") FROM "ExpenseCategory") AS expense_category_max
   `);
   const row = rows[0] as
     | (BaseRow & {
@@ -73,6 +79,8 @@ export async function getSyncRevision(): Promise<string> {
         credit_invoice_max: Date | string | null;
         credit_payment_count: bigint | number;
         credit_payment_max: Date | string | null;
+        expense_category_count: bigint | number;
+        expense_category_max: Date | string | null;
       })
     | undefined;
   if (!row) return "empty";
@@ -82,6 +90,7 @@ export async function getSyncRevision(): Promise<string> {
     `ca${Number(row.credit_account_count)}.${stamp(row.credit_account_max)}`,
     `ci${Number(row.credit_invoice_count)}.${stamp(row.credit_invoice_max)}`,
     `cp${Number(row.credit_payment_count)}.${stamp(row.credit_payment_max)}`,
+    `ec${Number(row.expense_category_count)}.${stamp(row.expense_category_max)}`,
   ].join("|");
 }
 
@@ -110,7 +119,11 @@ export async function getOwnerRevision(): Promise<string> {
       (SELECT COUNT(*) FROM "CreditInvoice") AS credit_invoice_count,
       (SELECT MAX("createdAt") FROM "CreditInvoice") AS credit_invoice_max,
       (SELECT COUNT(*) FROM "CreditPayment") AS credit_payment_count,
-      (SELECT MAX("createdAt") FROM "CreditPayment") AS credit_payment_max
+      (SELECT MAX("createdAt") FROM "CreditPayment") AS credit_payment_max,
+      (SELECT COUNT(*) FROM "ExpenseCategory") AS expense_category_count,
+      (SELECT MAX("createdAt") FROM "ExpenseCategory") AS expense_category_max,
+      (SELECT COUNT(*) FROM "OwnerUser") AS owner_count,
+      (SELECT MAX("updatedAt") FROM "OwnerUser") AS owner_max
   `);
   const row = rows[0];
   if (!row) return "empty";
@@ -123,5 +136,7 @@ export async function getOwnerRevision(): Promise<string> {
     `ca${Number(row.credit_account_count)}.${stamp(row.credit_account_max)}`,
     `ci${Number(row.credit_invoice_count)}.${stamp(row.credit_invoice_max)}`,
     `cp${Number(row.credit_payment_count)}.${stamp(row.credit_payment_max)}`,
+    `ec${Number(row.expense_category_count)}.${stamp(row.expense_category_max)}`,
+    `ow${Number(row.owner_count)}.${stamp(row.owner_max)}`,
   ].join("|");
 }

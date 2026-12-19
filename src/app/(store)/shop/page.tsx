@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { Breadcrumbs } from "@/components/breadcrumbs";
+import { CategoryExplorer } from "@/components/category-explorer";
 import { ShopBrowser } from "@/components/shop-browser";
 import { getCategories, getPricedProducts, getProducts, getSettings } from "@/lib/catalog-db";
 import { categoryCopy, site } from "@/lib/site";
@@ -78,6 +79,7 @@ export default async function ShopPage({
       </div>
 
       <div className="wrap pt-2 pb-20 md:pb-28">
+        <CategoryExplorer products={products} categories={categories} />
         <ShopBrowser items={products} categories={categories} initialQuery={q ?? ""} />
       </div>
 

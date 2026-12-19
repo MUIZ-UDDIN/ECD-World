@@ -6,10 +6,12 @@ import {
   hasPendingChanges,
   pendingCategories,
   pendingCategorySlugs,
+  pendingCreditAccountArchiveRows,
   pendingCreditAccounts,
   pendingCreditInvoices,
   pendingCreditPayments,
   pendingDeletes,
+  pendingExpenseCategoryOps,
   pendingExpenses,
   pendingOrderUpdates,
   pendingSales,
@@ -101,10 +103,14 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
   const creditAccountsToPush = pendingCreditAccounts();
   const creditInvoicesToPush = pendingCreditInvoices();
   const creditPaymentsToPush = pendingCreditPayments();
+  const creditArchiveRows = pendingCreditAccountArchiveRows();
+  const creditArchivesToPush = creditArchiveRows.map((row) => row.payload);
+  const expenseCategoryOps = pendingExpenseCategoryOps();
   const expenseIds = expensesToPush.map((item) => item.clientRef);
   const creditAccountIds = creditAccountsToPush.map((item) => item.clientRef);
   const creditInvoiceIds = creditInvoicesToPush.map((item) => item.clientRef);
   const creditPaymentIds = creditPaymentsToPush.map((item) => item.clientRef);
+  const creditArchiveIds = creditArchiveRows.map((row) => row.clientId);
 
   const productStamps: Record<string, string> = {};
   for (const product of dirty) productStamps[product.slug] = product.updatedAt;
@@ -132,9 +138,12 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
       notes: sale.notes,
     })),
     expenses: expensesToPush,
+    newExpenseCategories: expenseCategoryOps.added.map((name) => ({ name })),
+    removedExpenseCategories: expenseCategoryOps.removed,
     creditAccounts: creditAccountsToPush,
     creditInvoices: creditInvoicesToPush,
     creditPayments: creditPaymentsToPush,
+    creditAccountArchives: creditArchivesToPush,
   };
 
   try {
@@ -193,6 +202,9 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
       creditAccountIds,
       creditInvoiceIds,
       creditPaymentIds,
+      creditArchiveIds,
+      expenseCategoryAdds: expenseCategoryOps.added,
+      expenseCategoryRemoves: expenseCategoryOps.removed,
     });
     const saleResults = data.saleResults ?? [];
     removePendingSales(
@@ -228,7 +240,10 @@ export async function runSync(worker: string, staffId = ""): Promise<SyncResult>
         expensesToPush.length +
         creditAccountsToPush.length +
         creditInvoicesToPush.length +
-        creditPaymentsToPush.length,
+        creditPaymentsToPush.length +
+        creditArchivesToPush.length +
+        expenseCategoryOps.added.length +
+        expenseCategoryOps.removed.length,
       serverTime: data.serverTime,
       at,
       saleResults,

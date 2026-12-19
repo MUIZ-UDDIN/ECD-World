@@ -137,17 +137,23 @@ export function initDb(file: string) {
     CREATE TABLE IF NOT EXISTS credit_accounts (
       id TEXT PRIMARY KEY, client_ref TEXT, name TEXT, contact_name TEXT DEFAULT '',
       phone TEXT DEFAULT '', address TEXT DEFAULT '', notes TEXT DEFAULT '',
-      created_at TEXT, updated_at TEXT, pending INTEGER DEFAULT 0
+      created_at TEXT, updated_at TEXT, pending INTEGER DEFAULT 0,
+      archived INTEGER DEFAULT 0, archived_at TEXT
     );
     CREATE TABLE IF NOT EXISTS credit_invoices (
       id TEXT PRIMARY KEY, client_ref TEXT, reference TEXT, account_id TEXT, worker TEXT DEFAULT '',
       notes TEXT DEFAULT '', subtotal INTEGER DEFAULT 0, created_at TEXT, items TEXT DEFAULT '[]',
       pending INTEGER DEFAULT 0
     );
+    CREATE TABLE IF NOT EXISTS credit_invoice_items (
+      id TEXT PRIMARY KEY, client_ref TEXT, invoice_id TEXT, account_id TEXT,
+      product_slug TEXT, name TEXT, quantity INTEGER DEFAULT 1, unit_price INTEGER DEFAULT 0,
+      paid_amount INTEGER DEFAULT 0, position INTEGER DEFAULT 0
+    );
     CREATE TABLE IF NOT EXISTS credit_payments (
       id TEXT PRIMARY KEY, client_ref TEXT, account_id TEXT, worker TEXT DEFAULT '',
       amount INTEGER DEFAULT 0, method TEXT DEFAULT 'Cash', note TEXT DEFAULT '',
-      created_at TEXT, pending INTEGER DEFAULT 0
+      created_at TEXT, pending INTEGER DEFAULT 0, allocations TEXT DEFAULT '[]'
     );
     CREATE TABLE IF NOT EXISTS pending_credit_accounts (
       client_id TEXT PRIMARY KEY, payload TEXT, created_at TEXT
@@ -158,7 +164,37 @@ export function initDb(file: string) {
     CREATE TABLE IF NOT EXISTS pending_credit_payments (
       client_id TEXT PRIMARY KEY, payload TEXT, created_at TEXT
     );
+    CREATE TABLE IF NOT EXISTS pending_credit_account_archives (
+      client_id TEXT PRIMARY KEY, payload TEXT, created_at TEXT
+    );
+    CREATE TABLE IF NOT EXISTS expense_categories (
+      name TEXT PRIMARY KEY, position INTEGER DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS pending_expense_categories (
+      name TEXT PRIMARY KEY, action TEXT, created_at TEXT
+    );
   `);
+
+  // Additive migrations for SQLite files created by older app versions.
+  const ensureColumn = (table: string, column: string, definition: string) => {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (columns.length > 0 && !columns.some((item) => item.name === column)) {
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  };
+  ensureColumn("credit_accounts", "archived", "INTEGER DEFAULT 0");
+  ensureColumn("credit_accounts", "archived_at", "TEXT");
+  ensureColumn("credit_payments", "allocations", "TEXT DEFAULT '[]'");
+
+  const expenseCategoryCount = db
+    .prepare("select count(*) as n from expense_categories")
+    .get() as { n: number };
+  if (Number(expenseCategoryCount.n) === 0) {
+    const insertCategory = db.prepare(
+      "insert into expense_categories (name, position) values (?, ?)",
+    );
+    EXPENSE_CATEGORIES.forEach((name, index) => insertCategory.run(name, index + 1));
+  }
 
   // Local PINs from older versions are no longer used (owner-managed logins now).
   db.exec("delete from meta where key in ('pin:owner', 'pin:manager')");
@@ -684,12 +720,92 @@ export function listExpenses(): Expense[] {
   return rows.map(mapExpense);
 }
 
+export function listExpenseCategories(): string[] {
+  return (db.prepare("select name from expense_categories order by position asc, name collate nocase asc").all() as {
+    name: string;
+  }[]).map((row) => row.name);
+}
+
+export function addExpenseCategoryLocal(rawName: string): CreditActionResult<string> {
+  const name = rawName.trim().replace(/\s+/g, " ").slice(0, 40);
+  if (name.length < 2) return { ok: false, error: "Category name must be at least 2 characters." };
+  const existing = db.prepare("select name from expense_categories where lower(name) = lower(?)").get(name) as
+    | { name: string }
+    | undefined;
+  if (existing) return { ok: false, error: "That category already exists." };
+  const max = db.prepare("select coalesce(max(position), 0) as n from expense_categories").get() as { n: number };
+  const now = new Date().toISOString();
+  db.exec("BEGIN");
+  try {
+    db.prepare("insert into expense_categories (name, position) values (?, ?)").run(name, Number(max.n) + 1);
+    db.prepare(
+      `insert into pending_expense_categories (name, action, created_at) values (?, 'add', ?)
+       on conflict(name) do update set action = 'add', created_at = excluded.created_at`,
+    ).run(name, now);
+    db.exec("COMMIT");
+  } catch {
+    db.exec("ROLLBACK");
+    return { ok: false, error: "Could not save the category." };
+  }
+  return { ok: true, data: name };
+}
+
+export function removeExpenseCategoryLocal(rawName: string): CreditActionResult<null> {
+  const name = rawName.trim();
+  if (!name) return { ok: false, error: "Missing category." };
+  const count = (db.prepare("select count(*) as n from expense_categories").get() as { n: number }).n;
+  if (Number(count) <= 1) return { ok: false, error: "Keep at least one expense category." };
+  const row = db.prepare("select name from expense_categories where lower(name) = lower(?)").get(name) as
+    | { name: string }
+    | undefined;
+  if (!row) return { ok: false, error: "Category not found." };
+  const pendingAdd = db
+    .prepare("select action from pending_expense_categories where name = ? and action = 'add'")
+    .get(row.name);
+  db.exec("BEGIN");
+  try {
+    db.prepare("delete from expense_categories where name = ?").run(row.name);
+    if (pendingAdd) {
+      db.prepare("delete from pending_expense_categories where name = ?").run(row.name);
+    } else {
+      db.prepare(
+        `insert into pending_expense_categories (name, action, created_at) values (?, 'remove', ?)
+         on conflict(name) do update set action = 'remove', created_at = excluded.created_at`,
+      ).run(row.name, new Date().toISOString());
+    }
+    db.exec("COMMIT");
+  } catch {
+    db.exec("ROLLBACK");
+    return { ok: false, error: "Could not remove the category." };
+  }
+  return { ok: true, data: null };
+}
+
+export function pendingExpenseCategoryOps(): { added: string[]; removed: string[] } {
+  const rows = db.prepare("select name, action from pending_expense_categories order by created_at asc").all() as {
+    name: string;
+    action: string;
+  }[];
+  return {
+    added: rows.filter((row) => row.action === "add").map((row) => row.name),
+    removed: rows.filter((row) => row.action === "remove").map((row) => row.name),
+  };
+}
+
+export function clearSentExpenseCategoryOps(added: string[], removed: string[]) {
+  const statement = db.prepare(
+    "delete from pending_expense_categories where name = ? and action = ?",
+  );
+  for (const name of added) statement.run(name, "add");
+  for (const name of removed) statement.run(name, "remove");
+}
+
 export function createExpense(
   input: ExpenseInput,
   worker: string,
 ): { ok: boolean; error?: string; expense?: Expense } {
   const category = String(input?.category ?? "").trim();
-  if (!(EXPENSE_CATEGORIES as readonly string[]).includes(category)) {
+  if (!listExpenseCategories().some((name) => name.toLowerCase() === category.toLowerCase())) {
     return { ok: false, error: "Pick a valid expense category." };
   }
   const amount = Math.min(
@@ -767,6 +883,21 @@ type CreditAccountRow = {
   created_at: string;
   updated_at: string;
   pending: number;
+  archived: number;
+  archived_at: string | null;
+};
+
+type CreditItemRow = {
+  id: string;
+  client_ref: string | null;
+  invoice_id: string;
+  account_id: string;
+  product_slug: string;
+  name: string;
+  quantity: number;
+  unit_price: number;
+  paid_amount: number;
+  position: number;
 };
 
 type CreditInvoiceRow = {
@@ -792,6 +923,7 @@ type CreditPaymentRow = {
   note: string;
   created_at: string;
   pending: number;
+  allocations: string;
 };
 
 function readJson<T>(value: string | null | undefined, fallback: T): T {
@@ -809,6 +941,9 @@ export function listCreditData(): CreditData {
   const invoiceRows = db
     .prepare("select * from credit_invoices order by created_at desc, rowid desc")
     .all() as unknown as CreditInvoiceRow[];
+  const itemRows = db
+    .prepare("select * from credit_invoice_items order by invoice_id asc, position asc, rowid asc")
+    .all() as unknown as CreditItemRow[];
   const paymentRows = db
     .prepare("select * from credit_payments order by created_at desc, rowid desc")
     .all() as unknown as CreditPaymentRow[];
@@ -820,18 +955,47 @@ export function listCreditData(): CreditData {
   }
   const resolve = (id: string) => alias.get(id) ?? id;
 
-  const invoices: CreditInvoice[] = invoiceRows.map((row) => ({
-    id: row.id,
-    clientRef: row.client_ref,
-    reference: row.reference,
-    accountId: resolve(row.account_id),
-    worker: row.worker,
-    notes: row.notes,
-    subtotal: Number(row.subtotal),
-    createdAt: row.created_at,
-    items: readJson<CreditInvoiceItem[]>(row.items, []),
-    pending: Boolean(row.pending),
-  }));
+  const itemsByInvoice = new Map<string, CreditInvoiceItem[]>();
+  for (const row of itemRows) {
+    const list = itemsByInvoice.get(row.invoice_id) ?? [];
+    list.push({
+      id: row.id,
+      clientRef: row.client_ref,
+      productSlug: row.product_slug,
+      name: row.name,
+      quantity: Number(row.quantity),
+      unitPrice: Number(row.unit_price),
+      paidAmount: Number(row.paid_amount),
+      position: Number(row.position),
+    });
+    itemsByInvoice.set(row.invoice_id, list);
+  }
+
+  const invoices: CreditInvoice[] = invoiceRows.map((row) => {
+    const storedItems = itemsByInvoice.get(row.id);
+    const fallbackItems = readJson<CreditInvoiceItem[]>(row.items, []);
+    const items = storedItems?.length
+      ? storedItems
+      : fallbackItems.map((item, index) => ({
+          ...item,
+          id: `${row.id}:${index}`,
+          clientRef: item.clientRef ?? `${row.id}:${index}`,
+          paidAmount: item.paidAmount ?? 0,
+          position: index,
+        }));
+    return {
+      id: row.id,
+      clientRef: row.client_ref,
+      reference: row.reference,
+      accountId: resolve(row.account_id),
+      worker: row.worker,
+      notes: row.notes,
+      subtotal: Number(row.subtotal),
+      createdAt: row.created_at,
+      items,
+      pending: Boolean(row.pending),
+    };
+  });
   const payments: CreditPayment[] = paymentRows.map((row) => ({
     id: row.id,
     clientRef: row.client_ref,
@@ -841,6 +1005,7 @@ export function listCreditData(): CreditData {
     method: row.method,
     note: row.note,
     createdAt: row.created_at,
+    allocations: readJson<CreditPayment["allocations"]>(row.allocations, []),
     pending: Boolean(row.pending),
   }));
 
@@ -860,6 +1025,8 @@ export function listCreditData(): CreditData {
     phone: row.phone,
     address: row.address,
     notes: row.notes,
+    archived: Boolean(row.archived),
+    archivedAt: row.archived_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     balance: balances.get(row.id) ?? 0,
@@ -895,6 +1062,8 @@ export function createCreditAccount(
     phone: String(input?.phone ?? "").trim().slice(0, 40),
     address: String(input?.address ?? "").trim().slice(0, 300),
     notes: String(input?.notes ?? "").trim().slice(0, 1000),
+    archived: false,
+    archivedAt: null,
     createdAt: now,
     updatedAt: now,
     balance: 0,
@@ -973,10 +1142,13 @@ export function createCreditInvoice(
       stockUpdates.push({ slug, inStock: next > 0 ? 1 : 0, stock: next });
     }
     lines.push({
+      clientRef: randomUUID(),
       productSlug: slug,
       name: product.name,
       quantity: entry.quantity,
       unitPrice: entry.unitPrice,
+      paidAmount: 0,
+      position: lines.length,
     });
   }
 
@@ -989,10 +1161,11 @@ export function createCreditInvoice(
   const payload = {
     clientRef,
     accountRef: canonicalAccountId,
-    items: [...merged.entries()].map(([slug, entry]) => ({
-      slug,
-      quantity: entry.quantity,
-      unitPrice: entry.unitPrice,
+    items: lines.map((line) => ({
+      clientRef: line.clientRef,
+      slug: line.productSlug,
+      quantity: line.quantity,
+      unitPrice: line.unitPrice,
     })),
     notes,
     createdAt: now,
@@ -1017,6 +1190,24 @@ export function createCreditInvoice(
       now,
       JSON.stringify(lines),
     );
+    const insertItem = db.prepare(
+      `insert into credit_invoice_items
+        (id, client_ref, invoice_id, account_id, product_slug, name, quantity, unit_price, paid_amount, position)
+       values (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+    );
+    for (const line of lines) {
+      insertItem.run(
+        line.clientRef!,
+        line.clientRef!,
+        clientRef,
+        canonicalAccountId,
+        line.productSlug,
+        line.name,
+        line.quantity,
+        line.unitPrice,
+        line.position ?? 0,
+      );
+    }
     db.prepare(
       "insert into pending_credit_invoices (client_id, payload, created_at) values (?, ?, ?)",
     ).run(clientRef, JSON.stringify(payload), now);
@@ -1048,6 +1239,7 @@ export function recordCreditPayment(
 ): CreditActionResult<CreditPayment> {
   const accountRow = creditAccountLookup(String(input?.accountId ?? ""));
   if (!accountRow) return { ok: false, error: "Pick a credit account first." };
+  if (Boolean(accountRow.archived)) return { ok: false, error: "This account was removed." };
   const amount = Math.min(
     9_999_999,
     Number.parseInt(String(input?.amount ?? "").replace(/[^\d]/g, ""), 10) || 0,
@@ -1057,23 +1249,98 @@ export function recordCreditPayment(
     ? String(input.method)
     : "Cash";
   const note = String(input?.note ?? "").trim().slice(0, 300);
+  const requestedRefs = (Array.isArray(input?.itemRefs) ? input.itemRefs : [])
+    .map((ref) => String(ref).trim())
+    .filter(Boolean)
+    .slice(0, 200);
   const clientRef = randomUUID();
   const now = new Date().toISOString();
+
+  const itemRows = db
+    .prepare(
+      `select i.*, inv.created_at as invoice_created_at, inv.rowid as invoice_rowid
+       from credit_invoice_items i
+       join credit_invoices inv on inv.id = i.invoice_id
+       where inv.account_id = ? or inv.account_id = ?
+       order by inv.created_at asc, inv.rowid asc, i.position asc, i.rowid asc`,
+    )
+    .all(accountRow.id, accountRow.client_ref ?? accountRow.id) as unknown as (CreditItemRow & {
+    invoice_created_at: string;
+    invoice_rowid: number;
+  })[];
+  const outstanding = itemRows
+    .map((row) => ({
+      ...row,
+      due: Math.max(0, Number(row.unit_price) * Number(row.quantity) - Number(row.paid_amount)),
+    }))
+    .filter((row) => row.due > 0);
+  const selected = new Set(requestedRefs);
+  const targets = selected.size
+    ? outstanding.filter(
+        (row) => selected.has(row.id) || (row.client_ref ? selected.has(row.client_ref) : false),
+      )
+    : outstanding;
+
+  let remaining = amount;
+  const allocations: { itemId: string; itemRef: string; itemName: string; amount: number }[] = [];
+  const allocate = (list: typeof outstanding) => {
+    for (const item of list) {
+      if (remaining <= 0) break;
+      if (allocations.some((entry) => entry.itemId === item.id)) continue;
+      const take = Math.min(item.due, remaining);
+      if (take <= 0) continue;
+      allocations.push({
+        itemId: item.id,
+        itemRef: item.client_ref ?? item.id,
+        itemName: item.name,
+        amount: take,
+      });
+      remaining -= take;
+    }
+  };
+  allocate(targets);
+  if (remaining > 0) allocate(outstanding);
+  const canonicalSelected = requestedRefs.map((ref) => {
+    const match = itemRows.find((row) => row.id === ref || row.client_ref === ref);
+    return match ? match.client_ref ?? match.id : ref;
+  });
   const payload = {
     clientRef,
-    accountRef: accountRow.id,
+    accountRef: accountRow.client_ref ?? accountRow.id,
     amount,
     method,
     note,
+    itemRefs: canonicalSelected,
+    allocations: allocations.map((item) => ({
+      itemRef: item.itemRef,
+      itemName: item.itemName,
+      amount: item.amount,
+    })),
     createdAt: now,
   };
   db.exec("BEGIN");
   try {
+    const updateItem = db.prepare(
+      "update credit_invoice_items set paid_amount = paid_amount + ? where id = ?",
+    );
+    for (const allocation of allocations) {
+      updateItem.run(allocation.amount, allocation.itemId);
+    }
     db.prepare(
       `insert into credit_payments
-        (id, client_ref, account_id, worker, amount, method, note, created_at, pending)
-       values (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-    ).run(clientRef, clientRef, accountRow.id, worker, amount, method, note, now);
+        (id, client_ref, account_id, worker, amount, method, note, created_at, pending, allocations)
+       values (?, ?, ?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run(
+      clientRef,
+      clientRef,
+      accountRow.id,
+      worker,
+      amount,
+      method,
+      note,
+      now,
+      JSON.stringify(allocations),
+    );
     db.prepare(
       "insert into pending_credit_payments (client_id, payload, created_at) values (?, ?, ?)",
     ).run(clientRef, JSON.stringify(payload), now);
@@ -1093,9 +1360,37 @@ export function recordCreditPayment(
       method,
       note,
       createdAt: now,
+      allocations,
       pending: true,
     },
   };
+}
+
+export function archiveCreditAccount(
+  accountId: string,
+  archived = true,
+): CreditActionResult<null> {
+  const account = creditAccountLookup(accountId);
+  if (!account) return { ok: false, error: "Credit account not found." };
+  const now = new Date().toISOString();
+  db.exec("BEGIN");
+  try {
+    db.prepare(
+      "update credit_accounts set archived = ?, archived_at = ?, pending = 1 where id = ?",
+    ).run(archived ? 1 : 0, archived ? now : null, account.id);
+    db.prepare(
+      "insert into pending_credit_account_archives (client_id, payload, created_at) values (?, ?, ?)",
+    ).run(
+      randomUUID(),
+      JSON.stringify({ accountRef: account.client_ref ?? account.id, archived }),
+      now,
+    );
+    db.exec("COMMIT");
+  } catch {
+    db.exec("ROLLBACK");
+    return { ok: false, error: "Could not update the credit account." };
+  }
+  return { ok: true, data: null };
 }
 
 function pendingPayloads<T>(table: string): T[] {
@@ -1145,7 +1440,7 @@ export function pendingCreditInvoices() {
   return pendingPayloads<{
     clientRef: string;
     accountRef: string;
-    items: { slug: string; quantity: number; unitPrice: number }[];
+    items: { clientRef?: string; slug: string; quantity: number; unitPrice: number }[];
     notes: string;
     createdAt: string;
   }>("pending_credit_invoices");
@@ -1158,8 +1453,15 @@ export function pendingCreditPayments() {
     amount: number;
     method: string;
     note: string;
+    itemRefs?: string[];
     createdAt: string;
   }>("pending_credit_payments");
+}
+
+export function pendingCreditAccountArchives() {
+  return pendingPayloads<{ accountRef: string; archived: boolean }>(
+    "pending_credit_account_archives",
+  );
 }
 
 export function pendingExpenseRows() {
@@ -1187,7 +1489,7 @@ export function pendingCreditInvoiceRows() {
   return pendingPayloadRows<{
     clientRef: string;
     accountRef: string;
-    items: { slug: string; quantity: number; unitPrice: number }[];
+    items: { clientRef?: string; slug: string; quantity: number; unitPrice: number }[];
     notes: string;
     createdAt: string;
   }>("pending_credit_invoices");
@@ -1200,8 +1502,16 @@ export function pendingCreditPaymentRows() {
     amount: number;
     method: string;
     note: string;
+    itemRefs?: string[];
+    allocations?: { itemRef: string; itemName: string; amount: number }[];
     createdAt: string;
   }>("pending_credit_payments");
+}
+
+export function pendingCreditAccountArchiveRows() {
+  return pendingPayloadRows<{ accountRef: string; archived: boolean }>(
+    "pending_credit_account_archives",
+  );
 }
 
 export function clearSentCreditAccounts(ids: string[]) {
@@ -1212,6 +1522,9 @@ export function clearSentCreditInvoices(ids: string[]) {
 }
 export function clearSentCreditPayments(ids: string[]) {
   clearPendingIds("pending_credit_payments", ids);
+}
+export function clearSentCreditAccountArchives(ids: string[]) {
+  clearPendingIds("pending_credit_account_archives", ids);
 }
 
 /* ------------------------------------------------------------------ sync I/O --- */
@@ -1227,6 +1540,8 @@ export function hasPendingChanges(): boolean {
     "pending_credit_accounts",
     "pending_credit_invoices",
     "pending_credit_payments",
+    "pending_credit_account_archives",
+    "pending_expense_categories",
   ];
   let total = 0;
   for (const source of tables) {
@@ -1305,6 +1620,7 @@ type ServerCreditAccount = {
   notes: string;
   createdAt: string;
   updatedAt: string;
+  archived?: boolean;
 };
 
 type ServerCreditInvoice = {
@@ -1316,7 +1632,16 @@ type ServerCreditInvoice = {
   notes: string;
   subtotal: number;
   createdAt: string;
-  items: { productSlug: string; name: string; quantity: number; unitPrice: number }[];
+  items: {
+    id?: string;
+    clientRef?: string | null;
+    productSlug: string;
+    name: string;
+    quantity: number;
+    unitPrice: number;
+    paidAmount?: number;
+    position?: number;
+  }[];
 };
 
 type ServerCreditPayment = {
@@ -1328,6 +1653,7 @@ type ServerCreditPayment = {
   method: string;
   note: string;
   createdAt: string;
+  allocations?: { itemId?: string; itemRef: string; itemName: string; amount: number }[];
 };
 
 export function applySnapshot(
@@ -1337,6 +1663,7 @@ export function applySnapshot(
     categories: Category[];
     orders?: ServerOrder[];
     expenses?: ServerExpense[];
+    expenseCategories?: string[];
     credit?: {
       accounts: ServerCreditAccount[];
       invoices: ServerCreditInvoice[];
@@ -1352,6 +1679,9 @@ export function applySnapshot(
     creditAccountIds?: string[];
     creditInvoiceIds?: string[];
     creditPaymentIds?: string[];
+    creditArchiveIds?: string[];
+    expenseCategoryAdds?: string[];
+    expenseCategoryRemoves?: string[];
   },
 ) {
   const now = new Date().toISOString();
@@ -1360,6 +1690,9 @@ export function applySnapshot(
   const sentCreditAccountSet = new Set(sent.creditAccountIds ?? []);
   const sentCreditInvoiceSet = new Set(sent.creditInvoiceIds ?? []);
   const sentCreditPaymentSet = new Set(sent.creditPaymentIds ?? []);
+  const sentCreditArchiveSet = new Set(sent.creditArchiveIds ?? []);
+  const sentExpenseCategoryAddSet = new Set(sent.expenseCategoryAdds ?? []);
+  const sentExpenseCategoryRemoveSet = new Set(sent.expenseCategoryRemoves ?? []);
   db.exec("BEGIN");
   try {
     // Local edits created/changed while this sync was in flight must survive
@@ -1441,6 +1774,27 @@ export function applySnapshot(
     }
     clearSentCategories([...sentCategorySet]);
 
+    if (Array.isArray(snapshot.expenseCategories) && snapshot.expenseCategories.length > 0) {
+      db.prepare("delete from expense_categories").run();
+      const insertExpenseCategory = db.prepare(
+        "insert or replace into expense_categories (name, position) values (?, ?)",
+      );
+      snapshot.expenseCategories.forEach((name, index) =>
+        insertExpenseCategory.run(name, index + 1),
+      );
+      const pendingOps = db
+        .prepare("select name, action from pending_expense_categories")
+        .all() as { name: string; action: string }[];
+      for (const op of pendingOps) {
+        if (op.action === "add" && !sentExpenseCategoryAddSet.has(op.name)) {
+          insertExpenseCategory.run(op.name, 1000);
+        } else if (op.action === "remove" && !sentExpenseCategoryRemoveSet.has(op.name)) {
+          db.prepare("delete from expense_categories where name = ?").run(op.name);
+        }
+      }
+      clearSentExpenseCategoryOps([...sentExpenseCategoryAddSet], [...sentExpenseCategoryRemoveSet]);
+    }
+
     // Replace local caches for expenses and credit, then re-apply anything
     // created while the sync was in flight.
     db.prepare("delete from expenses").run();
@@ -1478,11 +1832,12 @@ export function applySnapshot(
 
     db.prepare("delete from credit_accounts").run();
     db.prepare("delete from credit_invoices").run();
+    db.prepare("delete from credit_invoice_items").run();
     db.prepare("delete from credit_payments").run();
     const insertCreditAccount = db.prepare(
       `insert or replace into credit_accounts
-        (id, client_ref, name, contact_name, phone, address, notes, created_at, updated_at, pending)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, client_ref, name, contact_name, phone, address, notes, created_at, updated_at, pending, archived, archived_at)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const account of snapshot.credit?.accounts ?? []) {
       insertCreditAccount.run(
@@ -1496,6 +1851,8 @@ export function applySnapshot(
         account.createdAt,
         account.updatedAt ?? account.createdAt,
         0,
+        account.archived ? 1 : 0,
+        account.archived ? account.updatedAt ?? now : null,
       );
     }
     for (const { clientId, payload } of pendingCreditAccountRows()) {
@@ -1511,13 +1868,27 @@ export function applySnapshot(
         new Date().toISOString(),
         new Date().toISOString(),
         1,
+        0,
+        null,
       );
     }
     clearSentCreditAccounts([...sentCreditAccountSet]);
+    for (const { clientId, payload } of pendingCreditAccountArchiveRows()) {
+      if (sentCreditArchiveSet.has(clientId)) continue;
+      db.prepare(
+        "update credit_accounts set archived = ?, archived_at = ? where id = ? or client_ref = ?",
+      ).run(payload.archived ? 1 : 0, payload.archived ? now : null, payload.accountRef, payload.accountRef);
+    }
+    clearSentCreditAccountArchives([...sentCreditArchiveSet]);
 
     const insertCreditInvoice = db.prepare(
       `insert or replace into credit_invoices
         (id, client_ref, reference, account_id, worker, notes, subtotal, created_at, items, pending)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    const insertCreditItem = db.prepare(
+      `insert or replace into credit_invoice_items
+        (id, client_ref, invoice_id, account_id, product_slug, name, quantity, unit_price, paid_amount, position)
        values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const invoice of snapshot.credit?.invoices ?? []) {
@@ -1533,16 +1904,35 @@ export function applySnapshot(
         JSON.stringify(invoice.items ?? []),
         0,
       );
+      invoice.items.forEach((item, index) =>
+        insertCreditItem.run(
+          item.id ?? item.clientRef ?? `${invoice.id}:${index}`,
+          item.clientRef ?? null,
+          invoice.id,
+          invoice.accountId,
+          item.productSlug,
+          item.name,
+          item.quantity,
+          item.unitPrice,
+          item.paidAmount ?? 0,
+          item.position ?? index,
+        ),
+      );
     }
     for (const { clientId, payload } of pendingCreditInvoiceRows()) {
       if (sentCreditInvoiceSet.has(clientId)) continue;
-      const invoiceItems: CreditInvoiceItem[] = payload.items.map((item) => {
+      const invoiceItems: CreditInvoiceItem[] = payload.items.map((item, index) => {
         const product = getProduct(item.slug);
+        const itemClientRef = item.clientRef ?? randomUUID();
         return {
+          id: itemClientRef,
+          clientRef: itemClientRef,
           productSlug: item.slug,
           name: product?.name ?? item.slug,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
+          paidAmount: 0,
+          position: index,
         };
       });
       insertCreditInvoice.run(
@@ -1557,13 +1947,27 @@ export function applySnapshot(
         JSON.stringify(invoiceItems),
         1,
       );
+      for (const item of invoiceItems) {
+        insertCreditItem.run(
+          item.id!,
+          item.clientRef!,
+          clientId,
+          payload.accountRef,
+          item.productSlug,
+          item.name,
+          item.quantity,
+          item.unitPrice,
+          item.paidAmount ?? 0,
+          item.position ?? 0,
+        );
+      }
     }
     clearSentCreditInvoices([...sentCreditInvoiceSet]);
 
     const insertCreditPayment = db.prepare(
       `insert or replace into credit_payments
-        (id, client_ref, account_id, worker, amount, method, note, created_at, pending)
-       values (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+        (id, client_ref, account_id, worker, amount, method, note, created_at, pending, allocations)
+       values (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     );
     for (const payment of snapshot.credit?.payments ?? []) {
       insertCreditPayment.run(
@@ -1576,6 +1980,7 @@ export function applySnapshot(
         payment.note ?? "",
         payment.createdAt,
         0,
+        JSON.stringify(payment.allocations ?? []),
       );
     }
     for (const { clientId, payload } of pendingCreditPaymentRows()) {
@@ -1590,7 +1995,13 @@ export function applySnapshot(
         payload.note ?? "",
         payload.createdAt,
         1,
+        JSON.stringify(payload.allocations ?? []),
       );
+      for (const allocation of payload.allocations ?? []) {
+        db.prepare(
+          "update credit_invoice_items set paid_amount = paid_amount + ? where client_ref = ? or id = ?",
+        ).run(allocation.amount, allocation.itemRef, allocation.itemRef);
+      }
     }
     clearSentCreditPayments([...sentCreditPaymentSet]);
 

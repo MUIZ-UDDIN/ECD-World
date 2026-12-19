@@ -4,11 +4,14 @@ import { prisma } from "@/lib/db";
 import { nextCreditReference, nextOrderReference } from "@/lib/order-ref";
 import { syncAuthorised, syncStaff } from "@/lib/sync-auth";
 import { getSyncRevision } from "@/lib/sync-revision";
+import { parseCreditPaymentMethod, parseRupees } from "@/lib/ledger";
+import { allocateCreditPayment } from "@/lib/credit-ledger";
 import {
-  parseCreditPaymentMethod,
-  parseExpenseCategory,
-  parseRupees,
-} from "@/lib/ledger";
+  addExpenseCategory,
+  getExpenseCategories,
+  getExpenseCategoryNames,
+  removeExpenseCategory,
+} from "@/lib/expense-categories";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
@@ -153,7 +156,12 @@ type CreditInvoiceInput = {
   accountId?: string;
   notes?: string;
   createdAt?: string;
-  items?: { slug?: string; quantity?: number; unitPrice?: number | string | null }[];
+  items?: {
+    clientRef?: string;
+    slug?: string;
+    quantity?: number;
+    unitPrice?: number | string | null;
+  }[];
 };
 type CreditPaymentInput = {
   clientRef?: string;
@@ -162,8 +170,11 @@ type CreditPaymentInput = {
   amount?: number | string;
   method?: string;
   note?: string;
+  itemRefs?: string[];
   createdAt?: string;
 };
+type CreditArchiveInput = { accountRef?: string; accountId?: string; archived?: boolean };
+type ExpenseCategoryInput = string | { name?: string };
 
 type SaleResult = { clientId: string; ok: boolean; orderId?: string; reference?: string; error?: string };
 type ExpenseResult = { clientRef: string; ok: boolean; id?: string; error?: string };
@@ -226,6 +237,7 @@ async function snapshot(
     creditAccounts,
     creditInvoices,
     creditPayments,
+    expenseCategories,
   ] = await Promise.all([
     prisma.product.findMany({ orderBy: { name: "asc" }, include: productInclude }),
     prisma.category.findMany({ orderBy: { position: "asc" } }),
@@ -240,8 +252,19 @@ async function snapshot(
     prisma.setting.findMany(),
     prisma.expense.findMany({ orderBy: { createdAt: "desc" }, take: 500 }),
     prisma.creditAccount.findMany({ orderBy: { name: "asc" } }),
-    prisma.creditInvoice.findMany({ orderBy: { createdAt: "desc" }, include: { items: true } }),
-    prisma.creditPayment.findMany({ orderBy: { createdAt: "desc" } }),
+    prisma.creditInvoice.findMany({
+      orderBy: { createdAt: "desc" },
+      include: { items: { orderBy: [{ position: "asc" }, { id: "asc" }] } },
+    }),
+    prisma.creditPayment.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        allocations: {
+          include: { item: { select: { id: true, clientRef: true, name: true } } },
+        },
+      },
+    }),
+    getExpenseCategories(),
   ]);
 
   return {
@@ -281,6 +304,7 @@ async function snapshot(
       worker: expense.worker,
       createdAt: expense.createdAt.toISOString(),
     })),
+    expenseCategories: expenseCategories.map((category) => category.name),
     credit: {
       accounts: creditAccounts.map((account) => ({
         id: account.id,
@@ -290,6 +314,7 @@ async function snapshot(
         phone: account.phone,
         address: account.address,
         notes: account.notes,
+        archived: account.archived,
         createdAt: account.createdAt.toISOString(),
         updatedAt: account.updatedAt.toISOString(),
       })),
@@ -303,10 +328,14 @@ async function snapshot(
         subtotal: invoice.subtotal,
         createdAt: invoice.createdAt.toISOString(),
         items: invoice.items.map((item) => ({
+          id: item.id,
+          clientRef: item.clientRef,
           productSlug: item.productSlug,
           name: item.name,
           quantity: item.quantity,
           unitPrice: item.unitPrice,
+          position: item.position,
+          paidAmount: item.paidAmount,
         })),
       })),
       payments: creditPayments.map((payment) => ({
@@ -318,6 +347,12 @@ async function snapshot(
         method: payment.method,
         note: payment.note,
         createdAt: payment.createdAt.toISOString(),
+        allocations: payment.allocations.map((allocation) => ({
+          itemId: allocation.item.id,
+          itemRef: allocation.item.clientRef ?? allocation.item.id,
+          itemName: allocation.item.name,
+          amount: allocation.amount,
+        })),
       })),
     },
     orders: orders.map((order) => ({
@@ -407,6 +442,9 @@ export async function POST(request: Request) {
     creditAccounts?: CreditAccountInput[];
     creditInvoices?: CreditInvoiceInput[];
     creditPayments?: CreditPaymentInput[];
+    creditAccountArchives?: CreditArchiveInput[];
+    newExpenseCategories?: ExpenseCategoryInput[];
+    removedExpenseCategories?: string[];
   };
   try {
     body = await request.json();
@@ -442,6 +480,21 @@ export async function POST(request: Request) {
     ? body.creditPayments
     : []
   ).slice(0, 300);
+  const creditArchiveInputs: CreditArchiveInput[] = (Array.isArray(body.creditAccountArchives)
+    ? body.creditAccountArchives
+    : []
+  ).slice(0, 100);
+  const newExpenseCategories: ExpenseCategoryInput[] = (Array.isArray(body.newExpenseCategories)
+    ? body.newExpenseCategories
+    : []
+  ).slice(0, 50);
+  const removedExpenseCategories: string[] = (Array.isArray(body.removedExpenseCategories)
+    ? body.removedExpenseCategories
+    : []
+  )
+    .map((name) => String(name).trim())
+    .filter(Boolean)
+    .slice(0, 50);
   const saleResults: SaleResult[] = [];
   const expenseResults: ExpenseResult[] = [];
   const creditResults: CreditResults = { accounts: [], invoices: [], payments: [] };
@@ -484,6 +537,13 @@ export async function POST(request: Request) {
     }
   }
 
+  // ---- expense category add/remove (desktop manages its own list) ----
+  for (const input of newExpenseCategories) {
+    const name = typeof input === "string" ? input : String(input?.name ?? "");
+    await addExpenseCategory(name).catch(() => null);
+  }
+  const activeExpenseCategories = new Set(await getExpenseCategoryNames());
+
   // ---- expenses ----
   for (const input of expenseInputs) {
     const clientRef = String(input?.clientRef ?? "").trim().slice(0, 80);
@@ -494,8 +554,8 @@ export async function POST(request: Request) {
         expenseResults.push({ clientRef, ok: true, id: existing.id });
         continue;
       }
-      const category = parseExpenseCategory(input.category);
-      if (!category) {
+      const category = String(input.category ?? "").trim();
+      if (!activeExpenseCategories.has(category)) {
         expenseResults.push({ clientRef, ok: false, error: "Pick a valid expense category." });
         continue;
       }
@@ -535,6 +595,11 @@ export async function POST(request: Request) {
     } catch {
       expenseResults.push({ clientRef, ok: false, error: "Could not save this expense." });
     }
+  }
+
+  // Remove categories only after pending expenses for them were processed.
+  for (const name of removedExpenseCategories) {
+    await removeExpenseCategory(name).catch(() => null);
   }
 
   // ---- credit accounts (business / school / person) ----
@@ -584,6 +649,35 @@ export async function POST(request: Request) {
     }
   }
 
+  // ---- archive / restore credit accounts (ended contracts keep their history) ----
+  for (const input of creditArchiveInputs) {
+    const accountRef = String(input?.accountRef ?? input?.accountId ?? "").trim();
+    if (!accountRef) continue;
+    const account = await prisma.creditAccount.findFirst({
+      where: { OR: [{ id: accountRef }, { clientRef: accountRef }] },
+      select: { id: true, name: true, archived: true },
+    });
+    if (!account) continue;
+    const archived = input?.archived !== false;
+    if (account.archived === archived) continue;
+    await prisma.creditAccount.update({
+      where: { id: account.id },
+      data: { archived, archivedAt: archived ? new Date() : null },
+    });
+    await prisma.activityLog
+      .create({
+        data: {
+          worker,
+          staffId,
+          action: archived ? "credit.account.archived" : "credit.account.restored",
+          entity: "creditAccount",
+          entityId: account.id,
+          summary: `${archived ? "Removed credit account" : "Restored credit account"} “${account.name}”`,
+        },
+      })
+      .catch(() => null);
+  }
+
   // ---- credit invoices: goods handed over now, payment later ----
   for (const input of creditInvoiceInputs) {
     const clientRef = String(input?.clientRef ?? "").trim().slice(0, 80);
@@ -622,6 +716,7 @@ export async function POST(request: Request) {
       const invoiceItems = (Array.isArray(input?.items) ? input.items : [])
         .slice(0, 50)
         .map((item) => ({
+          clientRef: item?.clientRef ? String(item.clientRef).trim().slice(0, 80) : null,
           slug: String(item?.slug ?? ""),
           quantity: Math.max(1, Math.min(99, Number.parseInt(String(item?.quantity ?? 1), 10) || 1)),
           unitPrice:
@@ -657,14 +752,16 @@ export async function POST(request: Request) {
         continue;
       }
 
-      const lines = invoiceItems.map((item) => {
+      const lines = invoiceItems.map((item, position) => {
         const product = bySlug.get(item.slug)!;
         return {
+          clientRef: item.clientRef,
           productId: product.id,
           productSlug: product.slug,
           name: product.name,
           quantity: item.quantity,
           unitPrice: item.unitPrice ?? product.price ?? 0,
+          position,
         };
       });
       const subtotal = lines.reduce((sum, line) => sum + line.unitPrice * line.quantity, 0);
@@ -756,19 +853,25 @@ export async function POST(request: Request) {
       }
       const method = parseCreditPaymentMethod(input.method) ?? "Cash";
       const note = String(input.note ?? "").trim().slice(0, 300);
-      const created = await prisma.creditPayment.create({
-        data: {
-          clientRef,
-          accountId: account.id,
-          worker,
-          staffId,
-          amount,
-          method,
-          note,
-          createdAt: localDateOrNow(input.createdAt),
-        },
-        select: { id: true },
+      const itemRefs = (Array.isArray(input.itemRefs) ? input.itemRefs : [])
+        .map((ref) => String(ref).trim())
+        .filter(Boolean)
+        .slice(0, 200);
+      const created = await allocateCreditPayment({
+        accountId: account.id,
+        amount,
+        method,
+        note,
+        worker,
+        staffId,
+        clientRef,
+        itemRefs,
       });
+      if (!created.ok) {
+        creditResults.payments.push({ clientRef, ok: false, error: created.error });
+        continue;
+      }
+      const paidNames = [...new Set(created.allocations.map((allocation) => allocation.itemName))].join(", ");
       await prisma.activityLog
         .create({
           data: {
@@ -776,12 +879,14 @@ export async function POST(request: Request) {
             staffId,
             action: "credit.payment.received",
             entity: "creditPayment",
-            entityId: created.id,
-            summary: `Payment received · ${account.name} · PKR ${amount.toLocaleString("en-PK")} · ${method}`.slice(0, 300),
+            entityId: created.paymentId,
+            summary: `Payment received · ${account.name} · PKR ${amount.toLocaleString("en-PK")} · ${method}${
+              paidNames ? ` · for ${paidNames}` : created.unallocated > 0 ? " · advance" : ""
+            }`.slice(0, 300),
           },
         })
         .catch(() => null);
-      creditResults.payments.push({ clientRef, ok: true, id: created.id });
+      creditResults.payments.push({ clientRef, ok: true, id: created.paymentId });
     } catch {
       creditResults.payments.push({ clientRef, ok: false, error: "Could not save this payment." });
     }
@@ -1073,7 +1178,10 @@ export async function POST(request: Request) {
     expenseInputs.length > 0 ||
     creditAccountInputs.length > 0 ||
     creditInvoiceInputs.length > 0 ||
-    creditPaymentInputs.length > 0
+    creditPaymentInputs.length > 0 ||
+    creditArchiveInputs.length > 0 ||
+    newExpenseCategories.length > 0 ||
+    removedExpenseCategories.length > 0
   ) {
     revalidatePath("/", "layout");
   }

@@ -291,9 +291,15 @@ export async function getOwnerDashboard(selection: RangeSelection) {
       _sum: { amount: true },
       _count: { _all: true },
     }),
-    prisma.creditInvoice.aggregate({ _sum: { subtotal: true } }),
-    prisma.creditPayment.aggregate({ _sum: { amount: true } }),
-    prisma.creditAccount.count(),
+    prisma.creditInvoice.aggregate({
+      where: { account: { archived: false } },
+      _sum: { subtotal: true },
+    }),
+    prisma.creditPayment.aggregate({
+      where: { account: { archived: false } },
+      _sum: { amount: true },
+    }),
+    prisma.creditAccount.count({ where: { archived: false } }),
   ]);
 
   const counted = orders;
@@ -466,6 +472,8 @@ export type OwnerCreditAccount = {
   phone: string;
   address: string;
   notes: string;
+  archived: boolean;
+  archivedAt: string | null;
   createdAt: string;
   invoices: {
     id: string;
@@ -473,8 +481,19 @@ export type OwnerCreditAccount = {
     worker: string;
     notes: string;
     subtotal: number;
+    remaining: number;
     createdAt: string;
-    items: { name: string; quantity: number; unitPrice: number }[];
+    items: {
+      id: string;
+      clientRef: string | null;
+      itemRef: string;
+      productSlug: string;
+      name: string;
+      quantity: number;
+      unitPrice: number;
+      paidAmount: number;
+      due: number;
+    }[];
   }[];
   payments: {
     id: string;
@@ -483,6 +502,7 @@ export type OwnerCreditAccount = {
     method: string;
     note: string;
     createdAt: string;
+    allocations: { itemId: string; itemRef: string; itemName: string; amount: number }[];
   }[];
   invoiced: number;
   paid: number;
@@ -494,9 +514,16 @@ export async function getOwnerCredit({ q = "" }: { q?: string }) {
     prisma.creditAccount.findMany({ orderBy: { name: "asc" } }),
     prisma.creditInvoice.findMany({
       orderBy: { createdAt: "desc" },
-      include: { items: true },
+      include: { items: { orderBy: [{ position: "asc" }, { id: "asc" }] } },
     }),
-    prisma.creditPayment.findMany({ orderBy: { createdAt: "desc" } }),
+    prisma.creditPayment.findMany({
+      orderBy: { createdAt: "desc" },
+      include: {
+        allocations: {
+          include: { item: { select: { id: true, clientRef: true, name: true } } },
+        },
+      },
+    }),
   ]);
 
   const term = q.trim().toLowerCase();
@@ -518,6 +545,32 @@ export async function getOwnerCredit({ q = "" }: { q?: string }) {
     const accountPayments = paymentByAccount.get(account.id) ?? [];
     const invoiced = accountInvoices.reduce((sum, invoice) => sum + invoice.subtotal, 0);
     const paid = accountPayments.reduce((sum, payment) => sum + payment.amount, 0);
+    const mappedInvoices = accountInvoices.map((invoice) => {
+      const items = invoice.items.map((item) => {
+        const due = Math.max(0, item.unitPrice * item.quantity - item.paidAmount);
+        return {
+          id: item.id,
+          clientRef: item.clientRef,
+          itemRef: item.clientRef ?? item.id,
+          productSlug: item.productSlug,
+          name: item.name,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          paidAmount: item.paidAmount,
+          due,
+        };
+      });
+      return {
+        id: invoice.id,
+        reference: invoice.reference,
+        worker: invoice.worker,
+        notes: invoice.notes,
+        subtotal: invoice.subtotal,
+        remaining: items.reduce((sum, item) => sum + item.due, 0),
+        createdAt: invoice.createdAt.toISOString(),
+        items,
+      };
+    });
     return {
       id: account.id,
       name: account.name,
@@ -525,20 +578,10 @@ export async function getOwnerCredit({ q = "" }: { q?: string }) {
       phone: account.phone,
       address: account.address,
       notes: account.notes,
+      archived: account.archived,
+      archivedAt: account.archivedAt ? account.archivedAt.toISOString() : null,
       createdAt: account.createdAt.toISOString(),
-      invoices: accountInvoices.map((invoice) => ({
-        id: invoice.id,
-        reference: invoice.reference,
-        worker: invoice.worker,
-        notes: invoice.notes,
-        subtotal: invoice.subtotal,
-        createdAt: invoice.createdAt.toISOString(),
-        items: invoice.items.map((item) => ({
-          name: item.name,
-          quantity: item.quantity,
-          unitPrice: item.unitPrice,
-        })),
-      })),
+      invoices: mappedInvoices,
       payments: accountPayments.map((payment) => ({
         id: payment.id,
         worker: payment.worker,
@@ -546,6 +589,12 @@ export async function getOwnerCredit({ q = "" }: { q?: string }) {
         method: payment.method,
         note: payment.note,
         createdAt: payment.createdAt.toISOString(),
+        allocations: payment.allocations.map((allocation) => ({
+          itemId: allocation.item.id,
+          itemRef: allocation.item.clientRef ?? allocation.item.id,
+          itemName: allocation.item.name,
+          amount: allocation.amount,
+        })),
       })),
       invoiced,
       paid,
@@ -568,17 +617,53 @@ export async function getOwnerCredit({ q = "" }: { q?: string }) {
       })
     : mapped;
 
+  const active = mapped.filter((account) => !account.archived);
   return {
-    accounts: filtered.sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name)),
+    accounts: filtered.sort(
+      (a, b) =>
+        Number(a.archived) - Number(b.archived) ||
+        b.balance - a.balance ||
+        a.name.localeCompare(b.name),
+    ),
     totals: {
-      outstanding: mapped.reduce((sum, account) => sum + Math.max(0, account.balance), 0),
-      advances: mapped.reduce((sum, account) => sum + Math.max(0, -account.balance), 0),
-      invoiced: mapped.reduce((sum, account) => sum + account.invoiced, 0),
-      paid: mapped.reduce((sum, account) => sum + account.paid, 0),
-      accounts: mapped.length,
-      withBalance: mapped.filter((account) => account.balance > 0).length,
+      outstanding: active.reduce((sum, account) => sum + Math.max(0, account.balance), 0),
+      advances: active.reduce((sum, account) => sum + Math.max(0, -account.balance), 0),
+      invoiced: active.reduce((sum, account) => sum + account.invoiced, 0),
+      paid: active.reduce((sum, account) => sum + account.paid, 0),
+      accounts: active.length,
+      archived: mapped.length - active.length,
+      withBalance: active.filter((account) => account.balance > 0).length,
     },
   };
+}
+
+/** Categories with their products for expandable "browse by collection" panels. */
+export async function getOwnerCategoryGroups() {
+  const categories = await prisma.category.findMany({
+    orderBy: [{ position: "asc" }, { name: "asc" }],
+    select: {
+      slug: true,
+      name: true,
+      products: {
+        orderBy: { name: "asc" },
+        select: {
+          slug: true,
+          name: true,
+          sku: true,
+          price: true,
+          stock: true,
+          inStock: true,
+          published: true,
+        },
+      },
+    },
+  });
+  return categories.map((category) => ({
+    slug: category.slug,
+    name: category.name,
+    count: category.products.length,
+    products: category.products,
+  }));
 }
 
 export async function getOwnerOrders({

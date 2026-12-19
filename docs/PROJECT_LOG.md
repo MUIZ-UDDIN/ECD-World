@@ -4,6 +4,48 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-19 — Product-level credit payments + print paid/unpaid selector, consolidated Overview, expandable collections, dynamic expense categories, owner accounts (v2.4.0)
+
+- **Schema:** `OwnerUser` (migrated existing `owner:email`/`owner:credential` into first owner),
+  `ExpenseCategory` (6 defaults seeded), `CreditAccount.archived/archivedAt`,
+  `CreditInvoiceItem.clientRef/position/paidAmount`, `CreditPaymentAllocation`. Shared Neon pushed
+  (`--accept-data-loss` only for new unique constraint on empty new columns; no data loss).
+- **Credit upgrades:** payments can target specific product lines (`itemRefs` by item id/clientRef);
+  selected lines are paid first, any excess settles other unpaid lines oldest-first, only overpayment
+  becomes advance. Server `allocateCreditPayment` transaction; desktop offline mirrors allocation
+  locally with per-item rows. Item statuses Paid/Partial/Unpaid + due shown on desktop, owner Overview
+  and printed slip. Desktop Print slip now opens **print options** (include unpaid/partial products
+  and/or paid products) before preview/print. Account **Remove** archives it from active lists (history
+  kept; owner can Restore; desktop hides it). Legacy payments backfilled FIFO.
+- **Consolidated dashboard:** removed Credit/Expenses tabs (nav back to 5 tabs); `/owner/credit` and
+  `/owner/expenses` redirect to anchors on `/owner`. Overview now has 4 headline cards (Revenue, Net
+  profit after expenses, Credit outstanding, Stock alerts) + in-page **Credit** panel (balances, item
+  status/due, record payment with specific-product checkboxes, remove/restore) and **Expenses** panel
+  (totals, add form, manage categories add/remove, deletable list).
+- **Dynamic expense categories:** add/remove categories on desktop Expenses page (with **search bar**,
+  category filter chips, counts, manage-categories card) and owner Overview. Offline queue
+  `pending_expense_categories`; sync creates categories before expenses and removes after (pending
+  expense for a just-removed category still saves).
+- **Expandable collections/products:** desktop Products “Products by collection” accordion loads
+  products per collection with stock/price + edit; owner Stock “Browse collections & products” details
+  per collection with product list/stock; website `/shop` “Browse by collection” expandable panel with
+  product links, price and stock.
+- **Team fix + owner accounts:** fixed Team mojibake (`Â·`, `â€”`, etc.), labelled Worker accounts
+  and counts correctly, and split Team into **Owner accounts** (create/edit/pause/remove independent
+  of fixed credential; cannot pause/remove self or last active owner; history kept) and Product
+  managers/workers. Owner web sessions + desktop owner tokens check OwnerUser active/tokenVersion each
+  request.
+- **Verified:** local API (specific-item payments/spill-over, category order, archive, owner login),
+  browser (consolidated Overview, panels, item payment checkbox, remove/restore, old-route redirects,
+  Team owner create/pause/remove, self buttons disabled, no mojibake, Stock + shop expanders) and
+  Electron (specific item payment, unpaid-only slip hides paid line, paid+unpaid shows both, remove
+  account, expense search/categories add-remove/save, expandable collection products). Test data
+  cleaned; a real test account accidentally targeted by a test selector was fully reversed and its
+  legacy payment backfilled (balance 1,350 = item dues 1,350); real data preserved.
+- **Installer v2.4.0** built (`desktop/release/ECD World Manager Setup 2.4.0.exe`).
+
+---
+
 ## 2026-12-19 — Multi-photo products, custom collections + SKU auto, category counts, expenses, credit ledger, owner desktop pricing (v2.3.0)
 
 - **Data model:** added `Expense`, `CreditAccount`, `CreditInvoice`, `CreditInvoiceItem`, `CreditPayment`

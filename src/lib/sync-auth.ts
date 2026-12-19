@@ -31,11 +31,17 @@ export async function syncStaff(request: Request): Promise<SyncActor | null> {
   const header = (request.headers.get("x-staff-token") ?? "").trim();
   if (!header) return null;
 
-  const owner = await ownerDesktopFromRequest(
+  const ownerSession = await ownerDesktopFromRequest(
     new Request(request.url, { headers: { authorization: `Bearer ${header}` } }),
   );
-  if (owner) {
-    return { id: null, name: "Owner", username: "owner", isOwner: true };
+  if (ownerSession) {
+    // Pausing/removing an owner account or changing its password revokes desktop tokens.
+    const owner = await prisma.ownerUser.findUnique({
+      where: { id: ownerSession.id },
+      select: { id: true, name: true, email: true, active: true, tokenVersion: true },
+    });
+    if (!owner || !owner.active || owner.tokenVersion !== ownerSession.tokenVersion) return null;
+    return { id: null, name: owner.name || "Owner", username: owner.email, isOwner: true };
   }
 
   const session = await staffFromRequest(

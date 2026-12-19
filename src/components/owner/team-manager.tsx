@@ -83,7 +83,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
         return;
       }
       setNotice(
-        `Account @${username.trim().toLowerCase()} created â€” share the username and password with the worker.`,
+        `Account @${username.trim().toLowerCase()} created — share the username and password with the worker.`,
       );
       setName("");
       setUsername("");
@@ -156,7 +156,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
       }
       setNotice(
         newPassword
-          ? `Account updated for @${editUsername.trim().toLowerCase()} â€” password ${resetMode ? "reset" : "changed"}.`
+          ? `Account updated for @${editUsername.trim().toLowerCase()} — password ${resetMode ? "reset" : "changed"}.`
           : `Account updated for @${editUsername.trim().toLowerCase()}.`,
       );
       setEditFor(null);
@@ -190,7 +190,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
           className="h-fit rounded-2xl border border-line bg-white/70 p-4 sm:p-5"
         >
           <h2 className="flex items-center gap-2 text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
-            <Plus className="size-3.5 text-clay" aria-hidden /> New account
+            <Plus className="size-3.5 text-clay" aria-hidden /> New worker account
           </h2>
           <div className="mt-3 space-y-3">
             <label className="block">
@@ -216,7 +216,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
                 className={field}
               />
               <span className="mt-1 block text-[0.66rem] text-muted">
-                3â€“24 characters: letters, numbers, dot, dash or underscore.
+                3–24 characters: letters, numbers, dot, dash or underscore.
               </span>
             </label>
             <label className="block">
@@ -256,7 +256,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
             className="mt-4 flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-full bg-forest px-4 py-2.5 text-[0.8rem] font-medium text-cream transition-colors hover:bg-pine disabled:opacity-50"
           >
             <Plus className="size-4" aria-hidden />
-            {creating ? "Creatingâ€¦" : "Create account"}
+            {creating ? "Creating…" : "Create account"}
           </button>
           <p className="mt-2 text-[0.68rem] leading-relaxed text-muted">
             The worker signs in on the desktop app with this username and password.
@@ -273,19 +273,19 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
 
           <div className="flex items-center justify-between gap-2">
             <h2 className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
-              Accounts Â· {staff.length}
+              Worker accounts · {staff.length}
             </h2>
             <span className="text-[0.7rem] text-muted">
-              <span className="font-medium text-pine">{onlineCount} online</span> Â·{" "}
+              <span className="font-medium text-pine">{onlineCount} online</span> ·{" "}
               {staff.length - onlineCount} offline
             </span>
           </div>
 
           {staff.length === 0 ? (
             <div className="mt-3 rounded-2xl border border-dashed border-line bg-white/50 px-6 py-10 text-center">
-              <p className="font-display text-lg text-forest">No accounts yet</p>
+              <p className="font-display text-lg text-forest">No worker accounts yet</p>
               <p className="mx-auto mt-2 max-w-sm text-[0.8rem] leading-relaxed text-muted">
-                Create the first username and password on the left â€” the product manager will use
+                Create the first username and password on the left — the product manager will use
                 them to sign in on the desktop app.
               </p>
             </div>
@@ -335,13 +335,13 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
                         )}
                       </div>
                       <p className="mt-1 text-[0.68rem] text-muted">
-                        Last login: {member.lastLogin} Â· Last seen: {member.lastSeen}
+                        Last login: {member.lastLogin} · Last seen: {member.lastSeen}
                       </p>
                       <p className="mt-1 text-[0.68rem] text-muted">
                         <span className="font-medium text-forest">{member.actions}</span>{" "}
-                        {member.actions === 1 ? "action" : "actions"} Â·{" "}
+                        {member.actions === 1 ? "action" : "actions"} ·{" "}
                         <span className="font-medium text-forest">{member.salesCount}</span>{" "}
-                        {member.salesCount === 1 ? "shop sale" : "shop sales"} Â·{" "}
+                        {member.salesCount === 1 ? "shop sale" : "shop sales"} ·{" "}
                         {member.salesTotalLabel}
                       </p>
                     </div>
@@ -482,7 +482,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
 
               {resetMode ? (
                 <p className="mt-2 rounded-lg bg-clay/8 px-2.5 py-2 text-[0.68rem] leading-relaxed text-clay">
-                  Forgot the current password? Just enter the new password twice â€” the current
+                  Forgot the current password? Just enter the new password twice — the current
                   password is not needed.
                 </p>
               ) : (
@@ -550,7 +550,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
                 disabled={savingEdit}
                 className="cursor-pointer rounded-full bg-forest px-4 py-2 text-[0.78rem] font-medium text-cream transition-colors hover:bg-pine disabled:opacity-50"
               >
-                {savingEdit ? "Savingâ€¦" : "Save changes"}
+                {savingEdit ? "Saving…" : "Save changes"}
               </button>
             </div>
           </form>
@@ -578,7 +578,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
                 </h3>
                 <p className="mt-2 text-[0.8rem] leading-relaxed text-muted">
                   They will be signed out and can no longer sign in. Their shop sales and activity
-                  history are <span className="font-medium text-forest">kept</span> â€” you can still
+                  history are <span className="font-medium text-forest">kept</span> — you can still
                   see everything on the dashboard.
                 </p>
               </div>

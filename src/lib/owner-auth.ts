@@ -5,11 +5,13 @@ import { jwtVerify, SignJWT } from "jose";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/db";
+import { JWT_ISSUER, sessionSecret } from "@/lib/session-secret";
 
 export const OWNER_COOKIE = "ecd_owner";
 const SESSION_DAYS = 30;
 
-import { JWT_ISSUER, sessionSecret } from "@/lib/session-secret";
+const DUMMY_SALT = "00".repeat(16);
+const DUMMY_HASH = Buffer.alloc(32);
 
 function secret() {
   return sessionSecret("owner-session");
@@ -20,7 +22,20 @@ export function hashOwnerPassword(password: string) {
   return `${salt}:${scryptSync(password, salt, 32).toString("hex")}`;
 }
 
-async function storedOwner() {
+function verifyHash(password: string, stored: string) {
+  const [salt, hash] = stored.split(":");
+  if (!salt || !hash) return false;
+  let expected: Buffer;
+  try {
+    expected = Buffer.from(hash, "hex");
+  } catch {
+    return false;
+  }
+  const candidate = scryptSync(password, salt, 32);
+  return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+}
+
+async function storedLegacyOwner() {
   const rows = await prisma.setting.findMany({
     where: { key: { in: ["owner:email", "owner:credential"] } },
   });
@@ -28,44 +43,87 @@ async function storedOwner() {
   return { email: map["owner:email"] ?? "", credential: map["owner:credential"] ?? "" };
 }
 
-export async function ownerConfigured() {
-  const stored = await storedOwner();
-  if (stored.email && stored.credential) return true;
-  return Boolean(process.env.OWNER_EMAIL && process.env.OWNER_PASSWORD);
-}
-
 /**
- * Credentials live in the database (Settings table, scrypt hash) so the owner
- * can be seeded without touching Vercel env vars. Env vars remain a fallback.
+ * One-time migration: turn the original owner settings/env credential into the
+ * first OwnerUser row, so owner accounts can be managed on the Team page.
  */
-export async function verifyOwnerCredentials(email: string, password: string) {
-  const stored = await storedOwner();
-
+export async function ensureDefaultOwnerUser() {
+  const count = await prisma.ownerUser.count();
+  if (count > 0) return;
+  const stored = await storedLegacyOwner();
   if (stored.email && stored.credential) {
-    const emailOk = email.trim().toLowerCase() === stored.email.trim().toLowerCase();
-    const [salt, hash] = stored.credential.split(":");
-    if (!emailOk || !salt || !hash) return false;
-    const candidate = scryptSync(password, salt, 32);
-    const expected = Buffer.from(hash, "hex");
-    return candidate.length === expected.length && timingSafeEqual(candidate, expected);
+    await prisma.ownerUser
+      .create({
+        data: {
+          name: "Owner",
+          email: stored.email.trim().toLowerCase(),
+          passwordHash: stored.credential,
+        },
+      })
+      .catch(() => undefined);
+    return;
   }
-
-  const expectedEmail = (process.env.OWNER_EMAIL ?? "").trim().toLowerCase();
-  const expectedPassword = process.env.OWNER_PASSWORD ?? "";
-  if (!expectedEmail || !expectedPassword) return false;
-
-  const emailOk = email.trim().toLowerCase() === expectedEmail;
-  const a = Buffer.from(password);
-  const b = Buffer.from(expectedPassword);
-  const passOk = a.length === b.length && timingSafeEqual(a, b);
-  return emailOk && passOk;
+  const envEmail = (process.env.OWNER_EMAIL ?? "").trim().toLowerCase();
+  const envPassword = process.env.OWNER_PASSWORD ?? "";
+  if (envEmail && envPassword) {
+    await prisma.ownerUser
+      .create({
+        data: { name: "Owner", email: envEmail, passwordHash: hashOwnerPassword(envPassword) },
+      })
+      .catch(() => undefined);
+  }
 }
 
-export async function createOwnerSession() {
-  const token = await new SignJWT({ role: "owner" })
+export async function ownerConfigured() {
+  await ensureDefaultOwnerUser();
+  return (await prisma.ownerUser.count({ where: { active: true } })) > 0;
+}
+
+export type OwnerIdentity = {
+  id: string;
+  name: string;
+  email: string;
+  tokenVersion: number;
+};
+
+export async function verifyOwnerLogin(
+  email: string,
+  password: string,
+): Promise<OwnerIdentity | null> {
+  await ensureDefaultOwnerUser();
+  const normalized = email.trim().toLowerCase();
+  const owner = await prisma.ownerUser.findUnique({ where: { email: normalized } });
+  if (!owner || !owner.active) {
+    // Equal scrypt work for unknown / paused accounts.
+    scryptSync(password, DUMMY_SALT, 32);
+    if (!owner) return null;
+    return null;
+  }
+  const stored = owner.passwordHash;
+  const ok = verifyHash(password, stored || `${DUMMY_SALT}:${DUMMY_HASH.toString("hex")}`);
+  if (!ok) return null;
+  await prisma.ownerUser
+    .update({ where: { id: owner.id }, data: { lastLoginAt: new Date() } })
+    .catch(() => undefined);
+  return {
+    id: owner.id,
+    name: owner.name,
+    email: owner.email,
+    tokenVersion: owner.tokenVersion,
+  };
+}
+
+/** Kept for callers that only need yes/no. */
+export async function verifyOwnerCredentials(email: string, password: string) {
+  return Boolean(await verifyOwnerLogin(email, password));
+}
+
+export async function createOwnerSession(owner: { id: string; tokenVersion: number }) {
+  const token = await new SignJWT({ role: "owner", version: owner.tokenVersion })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuer(JWT_ISSUER)
     .setAudience("owner-session")
+    .setSubject(owner.id)
     .setIssuedAt()
     .setExpirationTime(`${SESSION_DAYS}d`)
     .sign(secret());
@@ -85,18 +143,30 @@ export async function destroyOwnerSession() {
   store.delete(OWNER_COOKIE);
 }
 
-export async function isOwner() {
+/** Verified owner for this request (active OwnerUser + matching token version). */
+export async function currentOwner(): Promise<{ id: string; name: string; email: string } | null> {
   const token = (await cookies()).get(OWNER_COOKIE)?.value;
-  if (!token) return false;
+  if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, secret(), {
       issuer: JWT_ISSUER,
       audience: "owner-session",
     });
-    return payload.role === "owner";
+    if (payload.role !== "owner" || typeof payload.sub !== "string") return null;
+    const version = typeof payload.version === "number" ? payload.version : -1;
+    const owner = await prisma.ownerUser.findUnique({
+      where: { id: payload.sub },
+      select: { id: true, name: true, email: true, active: true, tokenVersion: true },
+    });
+    if (!owner || !owner.active || owner.tokenVersion !== version) return null;
+    return { id: owner.id, name: owner.name, email: owner.email };
   } catch {
-    return false;
+    return null;
   }
+}
+
+export async function isOwner() {
+  return Boolean(await currentOwner());
 }
 
 export async function requireOwner() {

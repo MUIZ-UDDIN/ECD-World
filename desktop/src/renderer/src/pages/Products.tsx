@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { ChevronLeft, ChevronRight, Pencil, Plus, Search } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, Search } from "lucide-react";
 import type { Category, LocalProduct, ProductsPage } from "../../../shared/types";
 import { ProductModal } from "../components/ProductModal";
 import { Button, Card, Input, PageHeader } from "../components/ui";
@@ -26,12 +26,40 @@ export default function Products({
   const [page, setPage] = useState(1);
   const [data, setData] = useState<ProductsPage | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
+  const [openCollections, setOpenCollections] = useState<Record<string, LocalProduct[]>>({});
+  const [collectionLoading, setCollectionLoading] = useState<string | null>(null);
+  const [collectionError, setCollectionError] = useState<string | null>(null);
   // undefined = closed, null = new product, object = editing
   const [editing, setEditing] = useState<LocalProduct | null | undefined>(undefined);
 
   const reloadCategories = () => {
     void window.ecd.categories().then(setCategories);
   };
+
+  const toggleCollection = async (slug: string) => {
+    if (Object.prototype.hasOwnProperty.call(openCollections, slug)) {
+      setOpenCollections((current) => {
+        const next = { ...current };
+        delete next[slug];
+        return next;
+      });
+      return;
+    }
+    setCollectionLoading(slug);
+    setCollectionError(null);
+    try {
+      const result = await window.ecd.products.list({ category: slug, page: 1, pageSize: 100 });
+      setOpenCollections((current) => ({ ...current, [slug]: result.items }));
+    } catch {
+      setCollectionError("Could not load this collection.");
+    } finally {
+      setCollectionLoading(null);
+    }
+  };
+
+  useEffect(() => {
+    setOpenCollections({});
+  }, [refreshKey]);
 
   useEffect(() => {
     const timer = setTimeout(() => {
@@ -160,6 +188,112 @@ export default function Products({
           );
         })}
       </div>
+
+      {categories.length > 0 && (
+        <div className="mb-4 rounded-2xl border border-line bg-white/60">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-2.5">
+            <p className="text-[0.68rem] font-semibold tracking-[0.14em] text-muted uppercase">
+              Products by collection
+            </p>
+            <span className="text-[0.68rem] text-muted">
+              Expand a collection to see stock and products
+            </span>
+          </div>
+          {collectionError && (
+            <p className="border-b border-line px-4 py-2 text-[0.72rem] text-clay">{collectionError}</p>
+          )}
+          <ul className="divide-y divide-line">
+            {categories.map((cat) => {
+              const items = openCollections[cat.slug];
+              const open = items !== undefined;
+              return (
+                <li key={cat.slug}>
+                  <button
+                    type="button"
+                    onClick={() => void toggleCollection(cat.slug)}
+                    aria-expanded={open}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left transition-colors hover:bg-shell/30"
+                  >
+                    <span className="flex min-w-0 items-center gap-2 text-[0.8rem] font-medium text-forest">
+                      <ChevronDown
+                        className={cn(
+                          "size-3.5 shrink-0 text-muted transition-transform",
+                          open && "rotate-180",
+                        )}
+                        aria-hidden
+                      />
+                      <span className="truncate">{cat.name}</span>
+                      <span className="rounded-full bg-shell px-2 py-0.5 text-[0.62rem] font-normal text-muted">
+                        {cat.count ?? 0}
+                      </span>
+                    </span>
+                    <span className="shrink-0 text-[0.68rem] text-muted">
+                      {collectionLoading === cat.slug ? "Loading…" : open ? "Hide" : "Show products"}
+                    </span>
+                  </button>
+                  {open && (
+                    <div className="border-t border-line bg-cream/50 px-4 py-2.5">
+                      {items.length === 0 ? (
+                        <p className="text-[0.74rem] text-muted">No products in this collection yet.</p>
+                      ) : (
+                        <ul className="grid gap-1.5 sm:grid-cols-2">
+                          {items.map((product) => {
+                            const low =
+                              product.inStock && product.stock !== null && product.stock <= 5;
+                            return (
+                              <li
+                                key={product.slug}
+                                className="flex items-center justify-between gap-2 rounded-lg border border-line bg-white/70 px-2.5 py-1.5"
+                              >
+                                <div className="min-w-0">
+                                  <p className="truncate text-[0.78rem] font-medium text-ink">
+                                    {product.name}
+                                  </p>
+                                  <p className="truncate text-[0.64rem] text-muted">
+                                    {product.sku ? `${product.sku} · ` : ""}
+                                    {product.price === null ? "On request" : formatPrice(product.price)}
+                                  </p>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1.5">
+                                  <span
+                                    className={cn(
+                                      "rounded-full border px-2 py-0.5 text-[0.62rem] font-medium whitespace-nowrap",
+                                      !product.inStock
+                                        ? "border-clay/30 bg-blush/40 text-clay"
+                                        : low
+                                          ? "border-clay/25 bg-cream text-clay"
+                                          : "border-moss/30 bg-moss/10 text-pine",
+                                    )}
+                                  >
+                                    {!product.inStock
+                                      ? "Out"
+                                      : product.stock === null
+                                        ? "In stock"
+                                        : `${product.stock} left`}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setEditing(product)}
+                                    aria-label={`Edit ${product.name}`}
+                                    title="Edit product"
+                                    className="rounded-full p-1.5 text-muted transition-colors hover:bg-shell hover:text-forest"
+                                  >
+                                    <Pencil className="size-3.5" />
+                                  </button>
+                                </div>
+                              </li>
+                            );
+                          })}
+                        </ul>
+                      )}
+                    </div>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
 
       {!data ? (
         <Card className="p-10 text-center text-sm text-muted">Loading…</Card>

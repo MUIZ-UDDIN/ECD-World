@@ -2,6 +2,8 @@ import { app, BrowserWindow, ipcMain, shell } from "electron";
 import path from "node:path";
 import {
   ORDER_STATUSES,
+  addExpenseCategoryLocal,
+  archiveCreditAccount,
   createCategory,
   createCreditAccount,
   createCreditInvoice,
@@ -16,11 +18,13 @@ import {
   hasPendingChanges,
   initDb,
   listCreditData,
+  listExpenseCategories,
   listExpenses,
   listOrders,
   listProducts,
   prepareLocalSale,
   recordCreditPayment,
+  removeExpenseCategoryLocal,
   saveProduct,
   saveProductPricing,
   setOrderStatus,
@@ -485,6 +489,21 @@ function registerIpc() {
     return createExpense(input ?? { category: "", amount: 0 }, currentWorkerName());
   });
 
+  ipcMain.handle("expenses:categories", () => {
+    guard();
+    return listExpenseCategories();
+  });
+
+  ipcMain.handle("expenses:addCategory", (_event, name: string) => {
+    guard();
+    return addExpenseCategoryLocal(String(name ?? ""));
+  });
+
+  ipcMain.handle("expenses:removeCategory", (_event, name: string) => {
+    guard();
+    return removeExpenseCategoryLocal(String(name ?? ""));
+  });
+
   /* ---------------------------------------------------------------- credit --- */
 
   ipcMain.handle("credit:list", () => {
@@ -512,6 +531,14 @@ function registerIpc() {
       currentWorkerName(),
     );
   });
+
+  ipcMain.handle(
+    "credit:archiveAccount",
+    (_event, args: { accountId?: string; archived?: boolean }) => {
+      guard();
+      return archiveCreditAccount(String(args?.accountId ?? ""), args?.archived !== false);
+    },
+  );
 
   ipcMain.handle("app:print", (event) => {
     guard();

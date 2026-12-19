@@ -25,7 +25,7 @@ export async function ownerCreateStaffAction(input: {
   if (!validUsername(username)) {
     return {
       ok: false,
-      error: "Username must be 3â€“24 characters using letters, numbers, dots, dashes or underscores.",
+      error: "Username must be 3–24 characters using letters, numbers, dots, dashes or underscores.",
     };
   }
   if (password.length < 8) return { ok: false, error: "Password must be at least 8 characters." };
@@ -63,7 +63,7 @@ export async function ownerUpdateStaffAction(input: {
   if (!validUsername(username)) {
     return {
       ok: false,
-      error: "Username must be 3â€“24 characters using letters, numbers, dots, dashes or underscores.",
+      error: "Username must be 3–24 characters using letters, numbers, dots, dashes or underscores.",
     };
   }
 
@@ -123,7 +123,10 @@ export async function ownerSetStaffActiveAction(
   if (!staff) return { ok: false, error: "Account not found." };
   await prisma.staffUser.update({
     where: { id },
-    data: { active: Boolean(active), ...(active ? {} : { lastSeenAt: null }) },
+    data: {
+      active: Boolean(active),
+      ...(active ? {} : { lastSeenAt: null, tokenVersion: { increment: 1 } }),
+    },
   });
   revalidatePath("/owner", "layout");
   return { ok: true };
@@ -131,7 +134,7 @@ export async function ownerSetStaffActiveAction(
 
 /**
  * Removes only the login account. Shop sales, website orders and activity
- * history are never deleted â€” they stay visible on the owner dashboard.
+ * history are never deleted — they stay visible on the owner dashboard.
  */
 export async function ownerDeleteStaffAction(staffId: string): Promise<StaffActionResult> {
   await requireOwner();
@@ -141,4 +144,3 @@ export async function ownerDeleteStaffAction(staffId: string): Promise<StaffActi
   revalidatePath("/owner", "layout");
   return { ok: true };
 }
-

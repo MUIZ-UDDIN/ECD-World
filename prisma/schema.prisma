@@ -191,6 +191,28 @@ model Expense {
   @@index([staffId])
 }
 
+/// Owner application accounts (website dashboard + desktop Owner mode).
+/// Multiple accounts can exist; removing one only removes its login, never data.
+model OwnerUser {
+  id           String    @id @default(cuid())
+  name         String    @default("Owner")
+  email        String    @unique
+  passwordHash String
+  active       Boolean   @default(true)
+  /// Bumped on password change / pause so existing sessions stop working.
+  tokenVersion Int       @default(0)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  lastLoginAt  DateTime?
+}
+
+/// Active expense categories (owner/worker can add or remove them).
+model ExpenseCategory {
+  name      String   @id
+  position  Int      @default(0)
+  createdAt DateTime @default(now())
+}
+
 /// Business/school/person who buys on credit and settles later.
 model CreditAccount {
   id          String          @id @default(cuid())
@@ -200,6 +222,9 @@ model CreditAccount {
   phone       String          @default("")
   address     String          @default("")
   notes       String          @default("")
+  /// Removed/ended contracts stay stored for history but disappear from active lists.
+  archived    Boolean         @default(false)
+  archivedAt  DateTime?
   createdAt   DateTime        @default(now())
   updatedAt   DateTime        @updatedAt
   invoices    CreditInvoice[]
@@ -228,30 +253,49 @@ model CreditInvoice {
 }
 
 model CreditInvoiceItem {
-  id          String        @id @default(cuid())
+  id          String                   @id @default(cuid())
+  /// Client-generated line id used by offline payments to reference this product.
+  clientRef   String?                  @unique
   invoiceId   String
-  invoice     CreditInvoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  invoice     CreditInvoice            @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
   productId   String?
   productSlug String
   name        String
   quantity    Int
   unitPrice   Int
+  position    Int                      @default(0)
+  paidAmount  Int                      @default(0)
+  allocations CreditPaymentAllocation[]
 
   @@index([invoiceId])
 }
 
-/// Payments received against a credit account (settles oldest balance first).
-model CreditPayment {
-  id        String        @id @default(cuid())
-  clientRef String?       @unique
-  accountId String
-  account   CreditAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  worker    String        @default("")
-  staffId   String?
+/// Which specific product line(s) a credit payment settled.
+model CreditPaymentAllocation {
+  id        String            @id @default(cuid())
+  paymentId String
+  payment   CreditPayment     @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  itemId    String
+  item      CreditInvoiceItem @relation(fields: [itemId], references: [id], onDelete: Cascade)
   amount    Int
-  method    String        @default("Cash")
-  note      String        @default("")
-  createdAt DateTime      @default(now())
+
+  @@index([paymentId])
+  @@index([itemId])
+}
+
+/// Payments received against a credit account (allocated to product lines).
+model CreditPayment {
+  id          String                    @id @default(cuid())
+  clientRef   String?                   @unique
+  accountId   String
+  account     CreditAccount             @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  worker      String                    @default("")
+  staffId     String?
+  amount      Int
+  method      String                    @default("Cash")
+  note        String                    @default("")
+  createdAt   DateTime                  @default(now())
+  allocations CreditPaymentAllocation[]
 
   @@index([accountId])
   @@index([createdAt])

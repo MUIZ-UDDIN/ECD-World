@@ -2,23 +2,13 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import {
-  History,
-  LayoutDashboard,
-  Package,
-  Receipt,
-  ShoppingBag,
-  Users,
-  Wallet,
-} from "lucide-react";
+import { History, LayoutDashboard, Package, ShoppingBag, Users } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const items = [
   { href: "/owner", label: "Overview", icon: LayoutDashboard, exact: true },
   { href: "/owner/orders", label: "Orders", icon: ShoppingBag, exact: false },
   { href: "/owner/stock", label: "Stock", icon: Package, exact: false },
-  { href: "/owner/credit", label: "Credit", icon: Wallet, exact: false },
-  { href: "/owner/expenses", label: "Expenses", icon: Receipt, exact: false },
   { href: "/owner/team", label: "Team", icon: Users, exact: false },
   { href: "/owner/activity", label: "Activity", icon: History, exact: false },
 ];
@@ -41,7 +31,7 @@ export function OwnerNav() {
               prefetch={false}
               aria-current={active ? "page" : undefined}
               className={cn(
-                "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-0.5 py-1.5 text-[0.54rem] leading-none font-medium whitespace-nowrap transition-all duration-200 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-full sm:px-4 sm:py-2.5 sm:text-[0.8rem]",
+                "relative flex flex-1 flex-col items-center justify-center gap-0.5 rounded-2xl px-1.5 py-1.5 text-[0.6rem] font-medium whitespace-nowrap transition-all duration-200 sm:flex-none sm:flex-row sm:gap-2 sm:rounded-full sm:px-5 sm:py-2.5 sm:text-[0.82rem]",
                 active
                   ? "bg-forest text-cream shadow-[0_6px_18px_-8px_rgba(27,58,44,0.85)]"
                   : "text-muted hover:bg-shell/70 hover:text-forest",

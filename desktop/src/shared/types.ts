@@ -207,6 +207,8 @@ export type CreditAccount = {
   phone: string;
   address: string;
   notes: string;
+  archived: boolean;
+  archivedAt?: string | null;
   createdAt: string;
   updatedAt: string;
   balance: number;
@@ -214,10 +216,16 @@ export type CreditAccount = {
 };
 
 export type CreditInvoiceItem = {
+  id?: string;
+  clientRef?: string | null;
   productSlug: string;
   name: string;
   quantity: number;
   unitPrice: number;
+  paidAmount?: number;
+  position?: number;
+  /** Client-side helper (not always present from server). */
+  due?: number;
 };
 
 export type CreditInvoice = {
@@ -233,6 +241,13 @@ export type CreditInvoice = {
   pending?: boolean;
 };
 
+export type CreditAllocation = {
+  itemId?: string;
+  itemRef: string;
+  itemName: string;
+  amount: number;
+};
+
 export type CreditPayment = {
   id: string;
   clientRef?: string | null;
@@ -242,6 +257,7 @@ export type CreditPayment = {
   method: string;
   note: string;
   createdAt: string;
+  allocations: CreditAllocation[];
   pending?: boolean;
 };
 
@@ -261,7 +277,12 @@ export type CreditAccountInput = {
 
 export type CreditInvoiceInput = {
   accountId: string;
-  items: { slug: string; quantity: number; unitPrice: number }[];
+  items: {
+    clientRef?: string;
+    slug: string;
+    quantity: number;
+    unitPrice: number;
+  }[];
   notes?: string;
 };
 
@@ -270,6 +291,7 @@ export type CreditPaymentInput = {
   amount: number;
   method: string;
   note?: string;
+  itemRefs?: string[];
 };
 
 export type CreditActionResult<T> = {
@@ -318,12 +340,16 @@ export type EcdApi = {
   expenses: {
     list: () => Promise<Expense[]>;
     create: (input: ExpenseInput) => Promise<ExpenseCreateResult>;
+    categories: () => Promise<string[]>;
+    addCategory: (name: string) => Promise<CreditActionResult<string>>;
+    removeCategory: (name: string) => Promise<CreditActionResult<null>>;
   };
   credit: {
     list: () => Promise<CreditData>;
     createAccount: (input: CreditAccountInput) => Promise<CreditActionResult<CreditAccount>>;
     createInvoice: (input: CreditInvoiceInput) => Promise<CreditActionResult<CreditInvoice>>;
     recordPayment: (input: CreditPaymentInput) => Promise<CreditActionResult<CreditPayment>>;
+    archiveAccount: (args: { accountId: string; archived?: boolean }) => Promise<CreditActionResult<null>>;
   };
   printPage: () => Promise<{ ok: boolean; error?: string }>;
   uploadImage: (args: { name: string; type: string; base64: string }) => Promise<{ url: string }>;
