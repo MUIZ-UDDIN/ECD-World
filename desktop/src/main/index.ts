@@ -558,13 +558,35 @@ function registerIpc() {
     return removeCreditPaymentMethodLocal(String(name ?? ""));
   });
 
-  ipcMain.handle("app:print", (event) => {
+  ipcMain.handle("app:print", (event, options?: { printerName?: string }) => {
     guard();
+    const deviceName = String(options?.printerName ?? "").trim();
     return new Promise<{ ok: boolean; error?: string }>((resolve) => {
-      event.sender.print({ silent: false, printBackground: true }, (success, failureReason) => {
-        resolve(success ? { ok: true } : { ok: false, error: failureReason });
-      });
+      event.sender.print(
+        {
+          silent: true,
+          printBackground: true,
+          pageSize: "A4",
+          ...(deviceName ? { deviceName } : {}),
+        },
+        (success, failureReason) => {
+          resolve(success ? { ok: true } : { ok: false, error: failureReason || "Could not print." });
+        },
+      );
     });
+  });
+
+  ipcMain.handle("app:printers", async (event) => {
+    guard();
+    try {
+      const printers = await event.sender.getPrintersAsync();
+      return printers.map((printer) => ({
+        name: printer.name,
+        displayName: printer.displayName || printer.name,
+      }));
+    } catch {
+      return [];
+    }
   });
 
   ipcMain.handle("image:upload", (_event, args: { name: string; type: string; base64: string }) => {

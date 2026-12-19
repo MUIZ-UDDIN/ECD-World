@@ -354,6 +354,7 @@ export type EcdApi = {
     addPaymentMethod: (name: string) => Promise<CreditActionResult<string>>;
     removePaymentMethod: (name: string) => Promise<CreditActionResult<null>>;
   };
-  printPage: () => Promise<{ ok: boolean; error?: string }>;
+  printPage: (options?: { printerName?: string }) => Promise<{ ok: boolean; error?: string }>;
+  printers: () => Promise<{ name: string; displayName: string }[]>;
   uploadImage: (args: { name: string; type: string; base64: string }) => Promise<{ url: string }>;
 };

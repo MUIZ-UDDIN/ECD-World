@@ -4,6 +4,46 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-20 — Print preview controls below slip, silent printing with printer picker, no signature lines, separate Credit invoices/payments cards (v2.7.0)
+
+- **Print preview layout:** new `desktop/src/renderer/src/components/PrintPreviewFooter.tsx` renders
+  the controls **below** the `.print-slip` preview: printer `<select>` (Default printer + OS printer
+  list), Close and Print buttons, and the note “The slip above is the print preview — exactly how it
+  will look on paper.” Overlays in `Credit.tsx` (single invoice and all-slips statement) and
+  `Sales.tsx` (receipt print and recent-sale print) now put the slip first and the footer after it.
+- **Preview/print fix:** `app:print` IPC now uses Electron silent A4 printing
+  (`silent: true, printBackground: true, pageSize: "A4"`, optional `deviceName` from the selected
+  printer) instead of opening the OS print dialog that showed “This app doesn't support print
+  preview”. New `app:printers` IPC calls `webContents.getPrintersAsync()` and returns
+  `{ name, displayName }` (no `isDefault`; removed upstream in Electron 36+). Exposed via preload/shared
+  `EcdApi.printers()` and `printPage({ printerName? })`; Credit/Sales print handlers pass the chosen
+  printer, toast success/failure and no longer rely on the OS preview. The on-screen slip above the
+  footer is the exact preview.
+- **Signature lines removed:** deleted the `Customer signature` / `For ECD World` block from the
+  Credit printable slip (single invoice + statement) and the Shop sale receipt slip; footer notes /
+  thank-you text kept.
+- **Desktop Credit cards separated again:** Credit invoices and Payments received are two separate
+  full-width cards below the top Active accounts / Record payment grid (reverted the v2.6 merge);
+  Credit invoices card keeps **Print all slips** + per-invoice **Print slip**, payments card shows
+  method/note/worker/date/allocations/amount. All print options preserved: unpaid/paid toggles,
+  per-product exclusion checklist, discount box, statement with payments table, single/all slips.
+- **Verified locally (Electron e2e, temporary data cleaned):** `window.ecd.printers()` IPC returned
+  3 OS printers (`OneNote (Desktop) - Protected`, `OneNote (Desktop)`, `Microsoft Print to PDF`);
+  Credit cards: invoices rect top 864/bottom 1049, payments top 1065/bottom 1193 (both width 1039),
+  `sameCard: false`, payments heading exists, invoices has Print all slips, payments shows “Cash ·
+  V16 seed payment”; single slip + all-slips preview footer below slip (e.g. slip bottom 623 →
+  footer top 631, buttons `["Close","Print slip"]`, printer options Default + 3 OS printers, no
+  signature text in slip/overlay, options checklist + discount box still present); Sales receipt
+  preview slip bottom 459 → footer top 467, buttons `["Close","Print receipt"]`, recent row Print
+  slip reopens preview, no signature text; zero page/console errors. Final DB
+  `[52,5,1,1,1,6,2,4,4]` (4 pre-existing real shop orders 0001–0004 untouched; temp V16 order
+  ECD-2026-0005 and temp records cleaned).
+- **Installer v2.7.0** built (`desktop/release/ECD World Manager Setup 2.7.0.exe`, 124.2 MB,
+  SYNC_KEY embedded, asar contains preview footer text, `app:printers`, silent print); old 2.6.0
+  installer removed. No website code changes this round.
+
+---
+
 ## 2026-12-19 — Smart dropdown flip above floating nav, desktop Expense category dropdown, combined Credit card + Print all slips/discount, desktop sale printing (v2.6.0)
 
 - **Dashboard smart dropdown placement:** new `src/components/owner/use-dropdown-placement.ts` hook

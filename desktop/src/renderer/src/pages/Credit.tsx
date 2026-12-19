@@ -10,7 +10,6 @@ import {
   Trash2,
   UserPlus,
   Wallet,
-  X,
 } from "lucide-react";
 import {
   type CreditAccount,
@@ -31,6 +30,7 @@ import {
   Textarea,
 } from "../components/ui";
 import { PaymentMethodPicker } from "../components/PaymentMethodPicker";
+import { PrintPreviewFooter } from "../components/PrintPreviewFooter";
 import { LiveSearch, type LiveSearchSuggestion } from "../components/LiveSearch";
 import { cn, formatDateTime, formatPrice, imageUrl } from "../lib/format";
 
@@ -594,12 +594,17 @@ export default function Credit({
     setPrintFor(null);
   };
 
-  const printSlip = async () => {
+  const printSlip = async (printerName = "") => {
     setPrinting(true);
     try {
-      await window.ecd.printPage();
+      const result = await window.ecd.printPage({ printerName });
+      if (!result.ok) {
+        onToast(result.error ?? "Could not print the slip.");
+      } else {
+        onToast(printerName ? "Slip sent to the printer." : "Slip sent to the default printer.");
+      }
     } catch {
-      onToast("Could not open the print dialog.");
+      onToast("Could not print the slip.");
     } finally {
       setPrinting(false);
     }
@@ -941,7 +946,7 @@ export default function Credit({
       </div>
 
       {selectedAccount && (
-        <div className="mt-5">
+        <div className="mt-5 space-y-4">
             <Card className="overflow-hidden">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
                 <h2 className="text-[0.7rem] font-semibold tracking-[0.14em] text-muted uppercase">
@@ -1055,63 +1060,64 @@ export default function Credit({
                   })}
                 </ul>
               )}
+            </Card>
 
-              <div className="border-t border-line bg-shell/20">
-                <div className="flex items-center justify-between gap-2 px-5 py-2.5">
-                  <p className="text-[0.66rem] font-semibold tracking-[0.14em] text-muted uppercase">
-                    Payments received · {accountPayments.length}
+            <Card className="overflow-hidden">
+              <div className="flex items-center justify-between gap-2 border-b border-line px-5 py-3.5">
+                <h2 className="text-[0.7rem] font-semibold tracking-[0.14em] text-muted uppercase">
+                  Payments received · {accountPayments.length}
+                </h2>
+                {accountPayments.length > 0 && (
+                  <p className="text-[0.72rem] font-medium text-pine">
+                    −{" "}
+                    {formatPrice(accountPayments.reduce((sum, payment) => sum + payment.amount, 0))}
                   </p>
-                  {accountPayments.length > 0 && (
-                    <p className="text-[0.72rem] font-medium text-pine">
-                      −{" "}
-                      {formatPrice(accountPayments.reduce((sum, payment) => sum + payment.amount, 0))}
-                    </p>
-                  )}
-                </div>
-                {accountPayments.length === 0 ? (
-                  <p className="px-5 pb-4 text-[0.74rem] text-muted">
-                    No payments recorded for this account yet.
-                  </p>
-                ) : (
-                  <ul className="divide-y divide-line/70">
-                    {accountPayments.map((payment) => (
-                      <li
-                        key={payment.id}
-                        className="flex flex-wrap items-start justify-between gap-2 px-5 py-2"
-                      >
-                        <div className="min-w-0">
-                          <p className="text-[0.76rem] font-medium text-ink">
-                            {payment.method}
-                            {payment.note ? (
-                              <span className="font-normal text-muted"> · {payment.note}</span>
-                            ) : null}
-                            {payment.pending && (
-                              <span className="ml-1.5 rounded-full border border-clay/25 bg-cream px-2 py-0.5 text-[0.58rem] font-medium text-clay">
-                                Waiting to sync
-                              </span>
-                            )}
-                          </p>
-                          <p className="text-[0.65rem] text-muted">
-                            {formatDateTime(payment.createdAt)}
-                            {payment.worker ? ` · ${payment.worker}` : ""}
-                            {payment.allocations.length > 0
-                              ? ` · for ${payment.allocations
-                                  .map(
-                                    (allocation) =>
-                                      `${allocation.itemName} (${formatPrice(allocation.amount)})`,
-                                  )
-                                  .join(", ")}`
-                              : " · advance"}
-                          </p>
-                        </div>
-                        <p className="shrink-0 text-[0.76rem] font-medium text-pine">
-                          − {formatPrice(payment.amount)}
-                        </p>
-                      </li>
-                    ))}
-                  </ul>
                 )}
               </div>
+              {accountPayments.length === 0 ? (
+                <p className="px-5 py-8 text-center text-[0.8rem] text-muted">
+                  No payments recorded for this account yet.
+                </p>
+              ) : (
+                <ul className="divide-y divide-line">
+                  {accountPayments.map((payment) => (
+                    <li
+                      key={payment.id}
+                      className="flex flex-wrap items-start justify-between gap-2 px-5 py-3"
+                    >
+                      <div className="min-w-0">
+                        <p className="text-[0.8rem] font-medium text-ink">
+                          {payment.method}
+                          {payment.note ? (
+                            <span className="font-normal text-muted"> · {payment.note}</span>
+                          ) : null}
+                          {payment.pending && (
+                            <span className="ml-1.5 rounded-full border border-clay/25 bg-cream px-2 py-0.5 text-[0.6rem] font-medium text-clay">
+                              Waiting to sync
+                            </span>
+                          )}
+                        </p>
+                        <p className="text-[0.68rem] text-muted">
+                          {formatDateTime(payment.createdAt)}
+                          {payment.worker ? ` · ${payment.worker}` : ""}
+                        </p>
+                        {payment.allocations.length > 0 && (
+                          <p className="mt-1 text-[0.7rem] text-muted">
+                            For:{" "}
+                            {payment.allocations
+                              .map(
+                                (allocation) =>
+                                  `${allocation.itemName} (${formatPrice(allocation.amount)})`,
+                              )
+                              .join(", ")}
+                          </p>
+                        )}
+                      </div>
+                      <p className="shrink-0 font-medium text-pine">− {formatPrice(payment.amount)}</p>
+                    </li>
+                  ))}
+                </ul>
+              )}
             </Card>
         </div>
       )}
@@ -1506,15 +1512,6 @@ export default function Credit({
       {slip && (
         <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-forest/45 p-4 backdrop-blur-sm sm:p-8">
           <div className="w-full max-w-2xl">
-            <div className="mb-2 flex items-center justify-end gap-2 print:hidden">
-              <Button variant="outline" size="sm" onClick={() => setSlip(null)}>
-                <X className="size-3.5" /> Close
-              </Button>
-              <Button size="sm" onClick={() => void printSlip()} disabled={printing}>
-                {printing ? <Spinner /> : <Printer className="size-3.5" />}
-                Print slip
-              </Button>
-            </div>
             <div className="print-slip rounded-2xl border border-line bg-white p-6 text-ink shadow-2xl sm:p-8">
               <div className="flex items-start justify-between gap-4 border-b border-neutral-300 pb-4">
                 <div>
@@ -1720,16 +1717,18 @@ export default function Credit({
                 <p className="mt-3 text-[0.74rem] text-neutral-600">Note: {slip.invoice.notes}</p>
               )}
 
-              <div className="mt-8 grid grid-cols-2 gap-8 text-[0.72rem] text-neutral-600">
-                <div className="border-t border-neutral-400 pt-1.5">Customer signature</div>
-                <div className="border-t border-neutral-400 pt-1.5">For ECD World</div>
-              </div>
-              <p className="mt-4 text-center text-[0.66rem] text-neutral-500">
+              <p className="mt-5 text-center text-[0.66rem] text-neutral-500">
                 {slip.mode === "all"
                   ? "This statement lists the credit invoices and payments recorded on this account. Goods remain the property of ECD World until paid in full."
                   : "Goods remain the property of ECD World until paid in full. Thank you for your business."}
               </p>
             </div>
+            <PrintPreviewFooter
+              printing={printing}
+              printLabel="Print slip"
+              onClose={() => setSlip(null)}
+              onPrint={(printerName) => void printSlip(printerName)}
+            />
           </div>
         </div>
       )}

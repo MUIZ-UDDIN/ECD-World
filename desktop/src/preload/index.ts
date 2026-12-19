@@ -69,7 +69,8 @@ const api: EcdApi = {
     removePaymentMethod: (name) => ipcRenderer.invoke("credit:removePaymentMethod", name),
   },
 
-  printPage: () => ipcRenderer.invoke("app:print"),
+  printPage: (options) => ipcRenderer.invoke("app:print", options),
+  printers: () => ipcRenderer.invoke("app:printers"),
   uploadImage: (args) => ipcRenderer.invoke("image:upload", args),
 };
 

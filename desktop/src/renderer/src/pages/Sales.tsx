@@ -7,7 +7,6 @@ import {
   ShoppingBag,
   Trash2,
   WifiOff,
-  X,
 } from "lucide-react";
 import type {
   Category,
@@ -18,6 +17,7 @@ import type {
 } from "../../../shared/types";
 import { Button, Card, Input, PageHeader, Spinner } from "../components/ui";
 import { LiveSearch, type LiveSearchSuggestion } from "../components/LiveSearch";
+import { PrintPreviewFooter } from "../components/PrintPreviewFooter";
 import { cn, formatDateTime, formatPrice } from "../lib/format";
 
 const PAYMENT_METHODS = ["Cash", "Card", "Online transfer"] as const;
@@ -124,12 +124,21 @@ export default function Sales({
     return () => window.removeEventListener("keydown", onKey);
   }, [printSale]);
 
-  const printSaleSlip = async () => {
+  const printSaleSlip = async (printerName = "") => {
     setPrintingSale(true);
     try {
-      await window.ecd.printPage();
+      const result = await window.ecd.printPage({ printerName });
+      if (!result.ok) {
+        onToast(result.error ?? "Could not print the receipt.");
+      } else {
+        onToast(
+          printerName
+            ? "Receipt sent to the printer."
+            : "Receipt sent to the default printer.",
+        );
+      }
     } catch {
-      onToast("Could not open the print dialog.");
+      onToast("Could not print the receipt.");
     } finally {
       setPrintingSale(false);
     }
@@ -756,15 +765,6 @@ export default function Sales({
       {printSale && (
         <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-forest/45 p-4 backdrop-blur-sm sm:p-8">
           <div className="w-full max-w-2xl">
-            <div className="mb-2 flex items-center justify-end gap-2 print:hidden">
-              <Button variant="outline" size="sm" onClick={() => setPrintSale(null)}>
-                <X className="size-3.5" /> Close
-              </Button>
-              <Button size="sm" onClick={() => void printSaleSlip()} disabled={printingSale}>
-                {printingSale ? <Spinner /> : <Printer className="size-3.5" />}
-                Print receipt
-              </Button>
-            </div>
             <div className="print-slip rounded-2xl border border-line bg-white p-6 text-ink shadow-2xl sm:p-8">
               <div className="flex items-start justify-between gap-4 border-b border-neutral-300 pb-4">
                 <div>
@@ -855,14 +855,16 @@ export default function Sales({
                 </div>
               </div>
 
-              <div className="mt-8 grid grid-cols-2 gap-8 text-[0.72rem] text-neutral-600">
-                <div className="border-t border-neutral-400 pt-1.5">Customer signature</div>
-                <div className="border-t border-neutral-400 pt-1.5">For ECD World</div>
-              </div>
-              <p className="mt-4 text-center text-[0.66rem] text-neutral-500">
+              <p className="mt-5 text-center text-[0.66rem] text-neutral-500">
                 Thank you for shopping with ECD World.
               </p>
             </div>
+            <PrintPreviewFooter
+              printing={printingSale}
+              printLabel="Print receipt"
+              onClose={() => setPrintSale(null)}
+              onPrint={(printerName) => void printSaleSlip(printerName)}
+            />
           </div>
         </div>
       )}
