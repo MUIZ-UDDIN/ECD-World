@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
+import { TeamAccountCreator } from "@/components/owner/team-account-creator";
 import { OwnerAccountsManager } from "@/components/owner/owner-accounts-manager";
 import { TeamManager } from "@/components/owner/team-manager";
 import { currentOwner } from "@/lib/owner-auth";
@@ -49,14 +50,18 @@ export default async function OwnerTeamPage() {
         Team
       </h1>
       <p className="mt-1.5 max-w-2xl text-[0.84rem] text-muted">
-        Two account types, kept separate: <strong className="font-medium text-forest">Owner accounts</strong>{" "}
-        open the website dashboard and the desktop Owner mode, while{" "}
-        <strong className="font-medium text-forest">worker accounts</strong> sign in to the desktop
-        Product manager app. Pausing or removing an account only blocks its login — sales, orders,
-        expenses, credit and activity history always stay on the dashboard.
+        One Create account card with a toggle creates either type:{" "}
+        <strong className="font-medium text-forest">Owner accounts</strong> open the website dashboard
+        and the desktop Owner mode, while{" "}
+        <strong className="font-medium text-forest">Product managers / workers</strong> sign in to the
+        desktop Product manager app. Accounts are listed in two groups below. Pausing or removing an
+        account only blocks its login — sales, orders, expenses, credit and activity history always
+        stay on the dashboard.
       </p>
 
-      <section className="mt-7" aria-labelledby="owner-accounts-heading">
+      <TeamAccountCreator />
+
+      <section className="mt-8" aria-labelledby="owner-accounts-heading">
         <div className="flex flex-wrap items-center gap-2">
           <h2 id="owner-accounts-heading" className="font-display text-2xl leading-tight text-forest">
             Owner accounts
@@ -66,10 +71,9 @@ export default async function OwnerTeamPage() {
           </span>
         </div>
         <p className="mt-1 text-[0.78rem] text-muted">
-          Create your own owner logins instead of one fixed credential. Edit name, email or password,
-          pause an account, or remove it when no longer needed.
+          Edit name, email or password, pause an account, or remove it when no longer needed.
         </p>
-        <OwnerAccountsManager initialOwners={ownerItems} />
+        <OwnerAccountsManager initialOwners={ownerItems} hideCreate />
       </section>
 
       <section className="mt-10 border-t border-line pt-7" aria-labelledby="worker-accounts-heading">
@@ -82,11 +86,10 @@ export default async function OwnerTeamPage() {
           </span>
         </div>
         <p className="mt-1 text-[0.78rem] text-muted">
-          Create the username and password each worker uses on the shop PC. See who is online, edit
-          accounts, and view each member&apos;s activity and shop sales.
+          See who is online, edit accounts, and view each member&apos;s activity and shop sales.
         </p>
 
-        <TeamManager initialStaff={items} />
+        <TeamManager initialStaff={items} hideCreate />
       </section>
 
       <p className="mt-6 flex flex-wrap items-center gap-1.5 text-[0.74rem] text-muted">

@@ -37,7 +37,13 @@ const chip =
 const dangerChip =
   "inline-flex cursor-pointer items-center gap-1 rounded-full border border-clay/25 bg-white/70 px-2.5 py-1.5 text-[0.7rem] font-medium text-clay transition-colors hover:bg-blush/40 disabled:cursor-not-allowed disabled:opacity-40";
 
-export function OwnerAccountsManager({ initialOwners }: { initialOwners: OwnerItem[] }) {
+export function OwnerAccountsManager({
+  initialOwners,
+  hideCreate = false,
+}: {
+  initialOwners: OwnerItem[];
+  hideCreate?: boolean;
+}) {
   const router = useRouter();
   const owners = initialOwners;
   const [name, setName] = useState("");
@@ -165,7 +171,8 @@ export function OwnerAccountsManager({ initialOwners }: { initialOwners: OwnerIt
 
   return (
     <>
-      <div className="mt-4 grid gap-4 lg:grid-cols-[22rem_1fr]">
+      <div className={hideCreate ? "mt-4" : "mt-4 grid gap-4 lg:grid-cols-[22rem_1fr]"}>
+        {!hideCreate && (
         <form
           onSubmit={createAccount}
           className="h-fit rounded-2xl border border-line bg-white/70 p-4 sm:p-5"
@@ -230,6 +237,7 @@ export function OwnerAccountsManager({ initialOwners }: { initialOwners: OwnerIt
             (Pricing &amp; profit).
           </p>
         </form>
+        )}
 
         <div>
           {notice && (
@@ -258,7 +266,7 @@ export function OwnerAccountsManager({ initialOwners }: { initialOwners: OwnerIt
             <div className="mt-3 rounded-2xl border border-dashed border-line bg-white/50 px-6 py-10 text-center">
               <p className="font-display text-lg text-forest">No owner accounts yet</p>
               <p className="mx-auto mt-2 max-w-sm text-[0.8rem] leading-relaxed text-muted">
-                Create the first owner account on the left.
+                Use Create account above and choose Owner.
               </p>
             </div>
           ) : (

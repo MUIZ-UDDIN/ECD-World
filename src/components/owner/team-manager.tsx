@@ -45,7 +45,13 @@ const chip =
 const dangerChip =
   "inline-flex cursor-pointer items-center gap-1 rounded-full border border-clay/25 bg-white/70 px-2.5 py-1.5 text-[0.7rem] font-medium text-clay transition-colors hover:bg-blush/40 disabled:cursor-not-allowed disabled:opacity-40";
 
-export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
+export function TeamManager({
+  initialStaff,
+  hideCreate = false,
+}: {
+  initialStaff: StaffItem[];
+  hideCreate?: boolean;
+}) {
   const router = useRouter();
   const staff = initialStaff;
   const [name, setName] = useState("");
@@ -184,7 +190,8 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
 
   return (
     <>
-      <div className="mt-5 grid gap-4 lg:grid-cols-[22rem_1fr]">
+      <div className={hideCreate ? "mt-4" : "mt-5 grid gap-4 lg:grid-cols-[22rem_1fr]"}>
+        {!hideCreate && (
         <form
           onSubmit={createAccount}
           className="h-fit rounded-2xl border border-line bg-white/70 p-4 sm:p-5"
@@ -262,6 +269,7 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
             The worker signs in on the desktop app with this username and password.
           </p>
         </form>
+        )}
 
         <div>
           {notice && (
@@ -285,8 +293,8 @@ export function TeamManager({ initialStaff }: { initialStaff: StaffItem[] }) {
             <div className="mt-3 rounded-2xl border border-dashed border-line bg-white/50 px-6 py-10 text-center">
               <p className="font-display text-lg text-forest">No worker accounts yet</p>
               <p className="mx-auto mt-2 max-w-sm text-[0.8rem] leading-relaxed text-muted">
-                Create the first username and password on the left — the product manager will use
-                them to sign in on the desktop app.
+                Use Create account above and choose Product manager — they will use the username
+                and password to sign in on the desktop app.
               </p>
             </div>
           ) : (

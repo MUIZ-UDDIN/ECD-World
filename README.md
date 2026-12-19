@@ -142,17 +142,22 @@ The owner can check the shop from any phone or browser — no install needed:
   Credit and Expenses each have their own dedicated pages (below). Range tabs: Last 7 / 30 / 90 days,
   This month, All time or custom From -> To. CSV exports include expenses, credit ledger and summary
   of expenses/net profit/credit.
-- **Credit (`/owner/credit`):** dedicated page with search (company/contact/phone/invoice) and CSV
-  export. Summary strip: Outstanding / Credit given / Received. Each active account shows Owes /
-  Advance / Settled and totals; expand its **Invoices & payments** for every invoice product line with
-  **Paid / Partial / Unpaid + amount due** and payment history (which products each payment covered).
-  Inline **Record payment** has optional product checkboxes so a customer can pay for specific products
-  (extra settles other unpaid products oldest-first, true overpayment becomes advance). **Remove**
-  hides ended accounts (history kept) into a collapsible **Removed accounts** list with **Restore**.
-- **Expenses (`/owner/expenses`):** dedicated page with date-range tabs, search (category/note/worker),
-  CSV export, total/entry count, category breakdown chips, add-expense form (active category, amount,
-  note), **Manage categories** (add/remove; past expenses keep labels), paginated deletable list
-  (20/page), and pending sync info. Subtracted from net profit on Overview.
+- **Credit (`/owner/credit`):** dedicated page with **live search** — typing filters automatically
+  after a short pause (no Search button) and opens a dropdown of **Recommended / Close matches**
+  (accounts with contact, phone, balance; invoice references with remaining amount). Clicking a
+  suggestion or Enter applies it; Clear resets instantly. CSV export. Summary strip: Outstanding /
+  Credit given / Received. Each active account shows Owes / Advance / Settled and totals; expand its
+  **Invoices & payments** for every invoice product line with **Paid / Partial / Unpaid + amount due**
+  and payment history (which products each payment covered). Inline **Record payment** has optional
+  product checkboxes so a customer can pay for specific products (extra settles other unpaid products
+  oldest-first, true overpayment becomes advance). **Remove** hides ended accounts (history kept) into
+  a collapsible **Removed accounts** list with **Restore**.
+- **Expenses (`/owner/expenses`):** dedicated page with date-range tabs, **live search** — filters
+  as you type (no Search button) with a **Recommended / Close matches** dropdown (expense categories,
+  recent notes, workers); the chosen date range is preserved in the URL while filtering. CSV export
+  (search-aware), total/entry count, category breakdown chips, add-expense form (active category,
+  amount, note), **Manage categories** (add/remove; past expenses keep labels), paginated deletable
+  list (20/page). Subtracted from net profit on Overview.
 - **Orders:** filter by status AND channel — **Website vs Shop** (pills on desktop, two brand-styled
   dropdowns on mobile), search, open an order (channel badge "Order came from"), change status and
   payment method (logged as "Owner"). CSV export adds a Channel column.
@@ -164,9 +169,11 @@ The owner can check the shop from any phone or browser — no install needed:
   SKU/slug, last updated, collections, description, "View on website" link). Opening the popup locks
   background scroll; Esc/backdrop closes and restores it. Search auto-expands matching collections; an
   Uncategorised group appears when needed.
-- **Team (`/owner/team`):** accounts are separated into **Owner accounts** (website dashboard + desktop
-  Owner tab; create your own owner credentials with name/email/password, edit, pause, remove; you cannot
-  pause/remove the account you are signed in with or the last active owner; history is never deleted) and
+- **Team (`/owner/team`):** one **Create account** card with a **Product manager / Owner** toggle
+  switches the form between the two account types (username for Product manager, email for Owner;
+  no separate creation forms). Accounts are listed in two groups below: **Owner accounts** (website
+  dashboard + desktop Owner tab; edit name/email/password, pause, remove; you cannot pause/remove the
+  account you are signed in with or the last active owner; history is never deleted) and
   **Product managers / workers** (desktop Product manager app). Worker cards: **Edit** (name/username,
   password change with current password, or **Reset password** inside the edit popup), Pause/Activate,
   Delete, **View activity**; live **Online / Offline**, last login/seen, actions, shop sales count/value.
@@ -333,15 +340,17 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
   before removal, removed category rejected for new entries); credit invoice items with `clientRef`,
   specific-product payment allocated only to the chosen product (100 to Product One, 0 to Product Two;
   spill-over to other unpaid products only when selected amount exceeds due), print options unpaid-only
-  vs paid+unpaid with statuses/dues, Remove/Restore account; Credit (`/owner/credit` with search)
-  and Expenses (`/owner/expenses` with range tabs/search/pager/manage categories) are dedicated
-  7-tab pages, removed from Overview; Overview keeps summary cards linking to them; Stock combines the
-  “Browse collections & products” browser with the real clickable product stock rows (detail popup
-  inside each expanded collection, no duplicate list); desktop Products & website /shop expandable
-  collection browsers; Team grouped Owner accounts + Worker accounts, mojibake fixed, create second
-  owner → pause → remove tested, self pause/remove disabled; OwnerUser migration login works; CSV
-  exports; SVG upload 415; XSS probe safe; cookie flags HttpOnly/Secure/Lax; headers; limiters;
-  desktop v2.4.0 staff + owner modes.
+  vs paid+unpaid with statuses/dues, Remove/Restore account; Credit (`/owner/credit`) and Expenses
+  (`/owner/expenses`) are dedicated 7-tab pages with **live type-to-filter search + Recommended/Close
+  matches dropdown** (no Search button; clear resets, range preserved on expenses), Expenses also has
+  range tabs, pager and manage categories; Overview keeps summary cards linking to them; Team uses one
+  **Create account** card with a Product manager / Owner toggle (no separate creation forms) and lists
+  Owner accounts + Product managers/workers; Stock combines the “Browse collections & products” browser
+  with the real clickable product stock rows (detail popup inside each expanded collection, no separate
+  list); desktop Products & website /shop expandable collection browsers; Team grouped Owner accounts
+  + Worker accounts, mojibake fixed, create second owner → pause → remove tested, self pause/remove
+  disabled; OwnerUser migration login works; CSV exports; SVG upload 415; XSS probe safe; cookie flags
+  HttpOnly/Secure/Lax; headers; limiters; desktop v2.4.0 staff + owner modes.
 - **Dependency audit:** desktop `npm audit --omit=dev` → 0 vulnerabilities; website runtime packages
   clean. `npm audit` reports 4 high advisories in Prisma CLI/config build tooling (`deepmerge-ts`,
   `effect`) — not reachable from runtime routes or untrusted input; fixing requires the Prisma 7 major

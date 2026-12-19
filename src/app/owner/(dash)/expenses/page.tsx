@@ -1,5 +1,5 @@
-import { Search } from "lucide-react";
 import { OwnerExpensesPanel } from "@/components/owner/owner-expenses-panel";
+import { OwnerLiveSearch, type LiveSearchSuggestion } from "@/components/owner/owner-live-search";
 import { OwnerPager } from "@/components/owner/pager";
 import { ExportLink } from "@/components/owner/ui";
 import { getExpenseCategories } from "@/lib/expense-categories";
@@ -32,6 +32,38 @@ export default async function OwnerExpensesPage({
     getOwnerExpenses({ selection, page, pageSize: 20, q }),
     getExpenseCategories(),
   ]);
+
+  const suggestions: LiveSearchSuggestion[] = [];
+  const seenSuggestions = new Set<string>();
+  const pushSuggestion = (item: LiveSearchSuggestion) => {
+    const key = item.value.toLowerCase();
+    if (!item.value || seenSuggestions.has(key)) return;
+    seenSuggestions.add(key);
+    suggestions.push(item);
+  };
+  for (const category of categories) {
+    pushSuggestion({
+      label: category.name,
+      hint: "Expense category",
+      value: category.name,
+    });
+  }
+  for (const expense of data.items) {
+    if (expense.description) {
+      pushSuggestion({
+        label: expense.description,
+        hint: `${expense.category} · ${expense.worker || "Shop"} · ${formatPrice(expense.amount)}`,
+        value: expense.description,
+      });
+    }
+    if (expense.worker && expense.worker !== "Shop") {
+      pushSuggestion({ label: expense.worker, hint: "Recorded by", value: expense.worker });
+    }
+  }
+  const liveParams: Record<string, string> =
+    selection.key === "custom" && selection.from && selection.to
+      ? { from: selection.from, to: selection.to }
+      : { range: selection.key };
 
   const queryFor = (overrides: { range?: string; page?: number } = {}) => {
     const query = new URLSearchParams();
@@ -107,43 +139,15 @@ export default async function OwnerExpensesPage({
         )}
       </div>
 
-      <form action="/owner/expenses" className="mt-4 flex gap-2">
-        {selection.key === "custom" && selection.from && selection.to ? (
-          <>
-            <input type="hidden" name="from" value={selection.from} />
-            <input type="hidden" name="to" value={selection.to} />
-          </>
-        ) : (
-          <input type="hidden" name="range" value={selection.key} />
-        )}
-        <label className="relative flex-1">
-          <span className="sr-only">Search expenses</span>
-          <Search
-            className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
-            aria-hidden
-          />
-          <input
-            name="q"
-            defaultValue={q}
-            placeholder="Search by category, note or worker…"
-            className="w-full rounded-full border border-line bg-white/70 py-2.5 pr-4 pl-10 text-[0.84rem] focus:border-forest focus:outline-none"
-          />
-        </label>
-        <button
-          type="submit"
-          className="rounded-full border border-line bg-white/70 px-4 text-[0.8rem] font-medium text-forest hover:border-forest/30"
-        >
-          Search
-        </button>
-        {q && (
-          <a
-            href={queryFor({})}
-            className="inline-flex items-center rounded-full border border-line bg-white/70 px-4 text-[0.8rem] font-medium text-muted hover:border-forest/30 hover:text-forest"
-          >
-            Clear
-          </a>
-        )}
-      </form>
+      <div className="mt-4 flex gap-2">
+        <OwnerLiveSearch
+          basePath="/owner/expenses"
+          initialQuery={q}
+          placeholder="Search by category, note or worker…"
+          suggestions={suggestions}
+          params={liveParams}
+        />
+      </div>
 
       <div className="mt-5">
         <OwnerExpensesPanel

@@ -1,5 +1,5 @@
-import { Search } from "lucide-react";
 import { OwnerCreditPanel } from "@/components/owner/owner-credit-panel";
+import { OwnerLiveSearch } from "@/components/owner/owner-live-search";
 import { ExportLink } from "@/components/owner/ui";
 import { getOwnerCredit } from "@/lib/owner-stats";
 
@@ -26,41 +26,21 @@ export default async function OwnerCreditPage({
           <p className="mt-1.5 max-w-2xl text-[0.84rem] text-muted">
             Companies, schools and regular customers who take goods now and pay later. Credit
             invoices reduce stock immediately; pay specific products, remove ended accounts (history
-            stays saved), or restore them below.
+            stays saved), or restore them below. Type in the search to filter live and see close
+            matches.
           </p>
         </div>
         <ExportLink href="/api/owner/export?type=credit" />
       </div>
 
-      <form action="/owner/credit" className="mt-5 flex gap-2">
-        <label className="relative flex-1">
-          <span className="sr-only">Search credit accounts</span>
-          <Search
-            className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
-            aria-hidden
-          />
-          <input
-            name="q"
-            defaultValue={q}
-            placeholder="Search by company, contact, phone or invoice number…"
-            className="w-full rounded-full border border-line bg-white/70 py-2.5 pr-4 pl-10 text-[0.84rem] focus:border-forest focus:outline-none"
-          />
-        </label>
-        <button
-          type="submit"
-          className="rounded-full border border-line bg-white/70 px-4 text-[0.8rem] font-medium text-forest hover:border-forest/30"
-        >
-          Search
-        </button>
-        {q && (
-          <a
-            href="/owner/credit"
-            className="inline-flex items-center rounded-full border border-line bg-white/70 px-4 text-[0.8rem] font-medium text-muted hover:border-forest/30 hover:text-forest"
-          >
-            Clear
-          </a>
-        )}
-      </form>
+      <div className="mt-5 flex gap-2">
+        <OwnerLiveSearch
+          basePath="/owner/credit"
+          initialQuery={q}
+          placeholder="Search by company, contact, phone or invoice number…"
+          suggestions={data.suggestions}
+        />
+      </div>
 
       <div className="mt-5">
         <OwnerCreditPanel

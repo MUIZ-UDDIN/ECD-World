@@ -4,6 +4,35 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-19 — Live search with suggestion dropdowns on Credit/Expenses; single Team create card with Product/Owner toggle
+
+- **OwnerLiveSearch component:** reusable client combobox used by `/owner/credit` and
+  `/owner/expenses`. Typing filters automatically after a 260ms debounce via `router.replace`
+  (URL `q` updates, `page` resets, date params preserved; no Search button), shows a dropdown of
+  **Recommended** matches on focus and **Close matches** while typing, supports arrow keys/Enter/Escape,
+  click suggestion to apply, Clear button, pending spinner; guards against server prop overwriting text
+  while the user keeps typing (`lastSentRef`).
+- **Credit suggestions:** `getOwnerCredit` now returns suggestions for every account (name, contact,
+  phone, balance/Owes/Settled) and every invoice reference (account + total + remaining/Paid); search
+  live-filters accounts; clicking a suggestion updates q immediately.
+- **Expense suggestions:** page builds suggestions from active expense categories (`Category`) plus
+  visible recent descriptions (`category · worker · price`) and workers (`Recorded by`); live search
+  preserves `range`/`from`/`to`; CSV export remains search-aware.
+- **Team single creator:** new `TeamAccountCreator` — one **Create account** card with a segmented
+  **Product manager / Owner** toggle; fields adapt (username vs email) and submit calls
+  ownerCreateStaffAction or ownerCreateOwnerAccountAction. Old separate create forms hidden via
+  `hideCreate` on OwnerAccountsManager & TeamManager (lists stay in Owner accounts and Product managers
+  / workers groups). Hints/empty states updated.
+- **Verified locally:** credit dropdown Recommended shows real account + invoice references, typing
+  “d j” updated URL `?q=d+j` without Enter and filtered page, suggestion click set full account name,
+  Clear reset; expenses typing “Tea” updated `?range=all&q=Tea` preserving range with suggestions,
+  click/Clear worked; Team showed single Create account with Product manager/Owner tabs, no old
+  "New owner account"/"New worker account" headings, created one temporary product manager and one
+  temporary owner via toggle (both in DB), cleaned up; console errors none; real data untouched.
+- **No desktop changes** — installer remains v2.4.0.
+
+---
+
 ## 2026-12-19 — Restore dedicated Credit & Expenses pages; combine Stock collections with the product list
 
 - **Dashboard layout revision:** owner request reversed the single-page consolidation. Overview again

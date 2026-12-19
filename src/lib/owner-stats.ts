@@ -2,7 +2,7 @@ import "server-only";
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { timeAgo } from "@/lib/owner-format";
+import { formatPrice, timeAgo } from "@/lib/owner-format";
 
 export type RangeKey = "7d" | "30d" | "90d" | "month" | "all" | "custom";
 
@@ -631,6 +631,33 @@ export async function getOwnerCredit({ q = "" }: { q?: string }) {
     : mapped;
 
   const active = mapped.filter((account) => !account.archived);
+  const suggestions = mapped
+    .flatMap((account) => [
+      {
+        label: account.name,
+        hint: [
+          account.archived ? "Removed account" : "Credit account",
+          account.contactName,
+          account.phone,
+          account.balance > 0
+            ? `Owes ${formatPrice(account.balance)}`
+            : account.balance < 0
+              ? `Advance ${formatPrice(-account.balance)}`
+              : "Settled",
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        value: account.name,
+      },
+      ...account.invoices.map((invoice) => ({
+        label: invoice.reference,
+        hint: `${account.name} · ${formatPrice(invoice.subtotal)} · ${
+          invoice.remaining > 0 ? `${formatPrice(invoice.remaining)} to pay` : "Paid"
+        }`,
+        value: invoice.reference,
+      })),
+    ])
+    .slice(0, 120);
   return {
     accounts: filtered.sort(
       (a, b) =>
@@ -647,6 +674,7 @@ export async function getOwnerCredit({ q = "" }: { q?: string }) {
       archived: mapped.length - active.length,
       withBalance: active.filter((account) => account.balance > 0).length,
     },
+    suggestions,
   };
 }
 
