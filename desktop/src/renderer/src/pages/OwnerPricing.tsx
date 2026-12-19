@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { PiggyBank, Save, Search, TrendingUp, Wallet } from "lucide-react";
+import { PiggyBank, Save, TrendingUp, Wallet } from "lucide-react";
 import type { LocalProduct } from "../../../shared/types";
 import { Button, Card, Input, PageHeader, Spinner } from "../components/ui";
+import { LiveSearch, type LiveSearchSuggestion } from "../components/LiveSearch";
 import { cn, formatPrice, imageUrl } from "../lib/format";
 
 type Draft = { cost: string; price: string };
@@ -51,15 +52,32 @@ export default function OwnerPricing({
   }, [load, refreshKey]);
 
   const filtered = useMemo(() => {
-    const term = query.trim().toLowerCase();
-    if (!term) return products;
-    return products.filter((product) =>
-      [product.name, product.sku, product.slug, ...product.categories]
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return products;
+    return products.filter((product) => {
+      const haystack = [product.name, product.sku, product.slug, ...product.categories]
         .join(" ")
-        .toLowerCase()
-        .includes(term),
-    );
+        .toLowerCase();
+      return words.every((word) => haystack.includes(word));
+    });
   }, [products, query]);
+
+  const suggestions = useMemo<LiveSearchSuggestion[]>(
+    () =>
+      products.map((product) => ({
+        label: product.name,
+        hint: [
+          product.sku,
+          product.categories.join(", "),
+          product.price === null ? "No selling rate" : formatPrice(product.price),
+          product.costPrice === null ? "No cost" : `Cost ${formatPrice(product.costPrice)}`,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        value: product.name,
+      })),
+    [products],
+  );
 
   const stats = useMemo(() => {
     let costKnown = 0;
@@ -177,18 +195,13 @@ export default function OwnerPricing({
       </div>
 
       <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-        <label className="relative w-80">
-          <Search
-            className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
-            aria-hidden
-          />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search by name, SKU or collection…"
-            className="pl-10"
-          />
-        </label>
+        <LiveSearch
+          className="w-80"
+          value={query}
+          onChange={setQuery}
+          suggestions={suggestions}
+          placeholder="Search by name, SKU or collection…"
+        />
         <p className="text-[0.74rem] text-muted">
           {filtered.length} of {products.length} products
         </p>

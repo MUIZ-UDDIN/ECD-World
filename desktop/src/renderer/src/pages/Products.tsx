@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
-import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus, Search } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, Pencil, Plus } from "lucide-react";
 import type { Category, LocalProduct, ProductsPage } from "../../../shared/types";
 import { ProductModal } from "../components/ProductModal";
-import { Button, Card, Input, PageHeader } from "../components/ui";
+import { Button, Card, PageHeader } from "../components/ui";
+import { LiveSearch, type LiveSearchSuggestion } from "../components/LiveSearch";
 import { cn, formatPrice, imageUrl } from "../lib/format";
 
 const PAGE_SIZE = 12;
@@ -31,6 +32,33 @@ export default function Products({
   const [collectionError, setCollectionError] = useState<string | null>(null);
   // undefined = closed, null = new product, object = editing
   const [editing, setEditing] = useState<LocalProduct | null | undefined>(undefined);
+  const [suggestions, setSuggestions] = useState<LiveSearchSuggestion[]>([]);
+
+  useEffect(() => {
+    let active = true;
+    void window.ecd.products
+      .list({ page: 1, pageSize: 500 })
+      .then((result) => {
+        if (!active) return;
+        setSuggestions(
+          result.items.map((product) => ({
+            label: product.name,
+            hint: [
+              product.sku,
+              product.categories.join(", "),
+              product.price === null ? "No price" : formatPrice(product.price),
+            ]
+              .filter(Boolean)
+              .join(" · "),
+            value: product.name,
+          })),
+        );
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [refreshKey]);
 
   const reloadCategories = () => {
     void window.ecd.categories().then(setCategories);
@@ -114,15 +142,13 @@ export default function Products({
       />
 
       <div className="mb-4 flex items-center justify-between gap-4">
-        <label className="relative w-80">
-          <Search className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted" aria-hidden />
-          <Input
-            value={query}
-            onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search by name, SKU or slug…"
-            className="pl-10"
-          />
-        </label>
+        <LiveSearch
+          className="w-80"
+          value={query}
+          onChange={setQuery}
+          suggestions={suggestions}
+          placeholder="Search by name, SKU or slug…"
+        />
         <p className="text-[0.76rem] text-muted">
           {data?.total ?? 0} {(data?.total ?? 0) === 1 ? "product" : "products"}
           {category ? ` in ${categories.find((item) => item.slug === category)?.name ?? category}` : ""}

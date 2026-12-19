@@ -1,8 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { TeamAccountCreator } from "@/components/owner/team-account-creator";
-import { OwnerAccountsManager } from "@/components/owner/owner-accounts-manager";
-import { TeamManager } from "@/components/owner/team-manager";
+import { TeamAccountsPanel } from "@/components/owner/team-accounts-panel";
 import { currentOwner } from "@/lib/owner-auth";
 import { formatDateTime, formatPrice, timeAgo } from "@/lib/owner-format";
 import { getOwnerStaff } from "@/lib/owner-stats";
@@ -28,7 +27,7 @@ export default async function OwnerTeamPage() {
     isSelf: me?.id === owner.id,
   }));
 
-  const items = staff.map((member) => ({
+  const workerItems = staff.map((member) => ({
     id: member.id,
     name: member.name,
     username: member.username,
@@ -50,46 +49,18 @@ export default async function OwnerTeamPage() {
         Team
       </h1>
       <p className="mt-1.5 max-w-2xl text-[0.84rem] text-muted">
-        One Create account card with a toggle creates either type:{" "}
-        <strong className="font-medium text-forest">Owner accounts</strong> open the website dashboard
-        and the desktop Owner mode, while{" "}
-        <strong className="font-medium text-forest">Product managers / workers</strong> sign in to the
-        desktop Product manager app. Accounts are listed in two groups below. Pausing or removing an
-        account only blocks its login — sales, orders, expenses, credit and activity history always
-        stay on the dashboard.
+        One Create account card with a toggle creates either a{" "}
+        <strong className="font-medium text-forest">Product manager</strong> login or an{" "}
+        <strong className="font-medium text-forest">Owner</strong> login. All accounts are listed
+        together below — filter by Owners or Workers when needed. Pausing or removing an account
+        only blocks its login; sales, orders, expenses, credit and activity history always stay on
+        the dashboard.
       </p>
 
       <TeamAccountCreator />
 
-      <section className="mt-8" aria-labelledby="owner-accounts-heading">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id="owner-accounts-heading" className="font-display text-2xl leading-tight text-forest">
-            Owner accounts
-          </h2>
-          <span className="rounded-full border border-clay/25 bg-cream px-2.5 py-0.5 text-[0.62rem] font-semibold tracking-[0.12em] text-clay uppercase">
-            Dashboard + Owner app
-          </span>
-        </div>
-        <p className="mt-1 text-[0.78rem] text-muted">
-          Edit name, email or password, pause an account, or remove it when no longer needed.
-        </p>
-        <OwnerAccountsManager initialOwners={ownerItems} hideCreate />
-      </section>
-
-      <section className="mt-10 border-t border-line pt-7" aria-labelledby="worker-accounts-heading">
-        <div className="flex flex-wrap items-center gap-2">
-          <h2 id="worker-accounts-heading" className="font-display text-2xl leading-tight text-forest">
-            Product managers / workers
-          </h2>
-          <span className="rounded-full border border-moss/30 bg-moss/10 px-2.5 py-0.5 text-[0.62rem] font-semibold tracking-[0.12em] text-pine uppercase">
-            Desktop Product manager app
-          </span>
-        </div>
-        <p className="mt-1 text-[0.78rem] text-muted">
-          See who is online, edit accounts, and view each member&apos;s activity and shop sales.
-        </p>
-
-        <TeamManager initialStaff={items} hideCreate />
+      <section className="mt-7" aria-label="Accounts">
+        <TeamAccountsPanel initialOwners={ownerItems} initialStaff={workerItems} />
       </section>
 
       <p className="mt-6 flex flex-wrap items-center gap-1.5 text-[0.74rem] text-muted">

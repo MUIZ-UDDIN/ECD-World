@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Check, SlidersHorizontal, X } from "lucide-react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Check, Search, SlidersHorizontal, X } from "lucide-react";
 import { ProductCard } from "@/components/product-card";
-import { featuredRank, type Category, type Product } from "@/lib/catalog";
+import { featuredRank, priceLabel, type Category, type Product } from "@/lib/catalog";
 import { categoryCopy } from "@/lib/site";
 import { cn } from "@/lib/utils";
 
@@ -34,6 +34,21 @@ export function ShopBrowser({
   const [pricedOnly, setPricedOnly] = useState(false);
   const [query, setQuery] = useState(initialQuery);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const [activeSuggestion, setActiveSuggestion] = useState(-1);
+  const searchRootRef = useRef<HTMLDivElement>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!searchFocused) return;
+    const onDown = (event: MouseEvent) => {
+      if (searchRootRef.current && !searchRootRef.current.contains(event.target as Node)) {
+        setSearchFocused(false);
+      }
+    };
+    document.addEventListener("mousedown", onDown);
+    return () => document.removeEventListener("mousedown", onDown);
+  }, [searchFocused]);
 
   const visible = useMemo(() => {
     const term = query.trim().toLowerCase();
@@ -80,6 +95,37 @@ export function ShopBrowser({
   }, [items, activeCategory, pricedOnly, query, sort]);
 
   const hasFilters = activeCategory !== "all" || pricedOnly || query.trim().length > 0;
+
+  // Suggestion dropdown: opens only while typing and lists only matching products.
+  const searchMatches = useMemo(() => {
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    if (words.length === 0) return [];
+    return items
+      .map((product) => ({
+        label: product.name,
+        hint: [
+          product.categories.map((category) => category.name).join(", ") || "Product",
+          priceLabel(product),
+          product.sku,
+        ]
+          .filter(Boolean)
+          .join(" · "),
+        value: product.name,
+      }))
+      .filter((item) => {
+        const haystack = `${item.label} ${item.hint} ${item.value}`.toLowerCase();
+        return words.every((word) => haystack.includes(word));
+      })
+      .slice(0, 6);
+  }, [items, query]);
+  const showSearchMatches = searchFocused && query.trim().length > 0;
+
+  const chooseSearchMatch = (value: string) => {
+    setQuery(value);
+    setSearchFocused(false);
+    setActiveSuggestion(-1);
+    searchInputRef.current?.blur();
+  };
 
   const reset = () => {
     setActiveCategory("all");
@@ -163,25 +209,113 @@ export function ShopBrowser({
               Priced items only
             </label>
 
-            <label className="relative flex min-w-48 flex-1 items-center gap-2 rounded-full border border-line bg-white/60 px-4 py-1.5">
-              <span className="sr-only">Search this collection</span>
-              <input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search this collection…"
-                className="w-full bg-transparent py-1 text-[0.8rem] text-ink placeholder:text-muted/60 focus:outline-none"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery("")}
-                  aria-label="Clear search"
-                  className="text-muted hover:text-clay"
+            <div ref={searchRootRef} className="relative min-w-48 flex-1">
+              <label className="relative flex items-center gap-2 rounded-full border border-line bg-white/60 px-4 py-1.5">
+                <span className="sr-only">Search this collection</span>
+                <Search className="size-3.5 shrink-0 text-muted" aria-hidden />
+                <input
+                  ref={searchInputRef}
+                  value={query}
+                  onChange={(event) => {
+                    setQuery(event.target.value);
+                    setSearchFocused(true);
+                    setActiveSuggestion(-1);
+                  }}
+                  onFocus={() => setSearchFocused(true)}
+                  onKeyDown={(event) => {
+                    if (event.key === "ArrowDown") {
+                      event.preventDefault();
+                      setActiveSuggestion((index) => Math.min(searchMatches.length - 1, index + 1));
+                    } else if (event.key === "ArrowUp") {
+                      event.preventDefault();
+                      setActiveSuggestion((index) => Math.max(-1, index - 1));
+                    } else if (event.key === "Enter") {
+                      event.preventDefault();
+                      if (activeSuggestion >= 0 && searchMatches[activeSuggestion]) {
+                        chooseSearchMatch(searchMatches[activeSuggestion].value);
+                      } else if (query.trim()) {
+                        setSearchFocused(false);
+                      }
+                    } else if (event.key === "Escape") {
+                      setSearchFocused(false);
+                    }
+                  }}
+                  role="combobox"
+                  aria-expanded={showSearchMatches}
+                  aria-controls="shop-live-search-list"
+                  aria-autocomplete="list"
+                  autoComplete="off"
+                  placeholder="Search this collection…"
+                  className="w-full bg-transparent py-1 text-[0.8rem] text-ink placeholder:text-muted/60 focus:outline-none"
+                />
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setQuery("");
+                      setSearchFocused(true);
+                      searchInputRef.current?.focus();
+                    }}
+                    aria-label="Clear search"
+                    className="text-muted hover:text-clay"
+                  >
+                    <X className="size-3.5" aria-hidden />
+                  </button>
+                )}
+              </label>
+
+              {showSearchMatches && (
+                <div
+                  id="shop-live-search-list"
+                  role="listbox"
+                  aria-label="Matching products"
+                  className="absolute top-full right-0 left-0 z-50 mt-1.5 overflow-hidden rounded-2xl border border-line bg-white shadow-[0_18px_45px_-16px_rgba(27,58,44,0.45)]"
                 >
-                  <X className="size-3.5" aria-hidden />
-                </button>
+                  <p className="border-b border-line bg-shell/40 px-3.5 py-1.5 text-[0.62rem] font-semibold tracking-[0.14em] text-muted uppercase">
+                    Matches · {searchMatches.length}
+                  </p>
+                  {searchMatches.length === 0 ? (
+                    <p className="px-3.5 py-3 text-[0.78rem] text-muted">
+                      No match for “{query.trim()}” — the list is still filtering as you type.
+                    </p>
+                  ) : (
+                    <ul className="max-h-72 overflow-y-auto py-1">
+                      {searchMatches.map((item, index) => (
+                        <li key={`${item.value}-${index}`}>
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={index === activeSuggestion}
+                            onMouseDown={(event) => {
+                              event.preventDefault();
+                              chooseSearchMatch(item.value);
+                            }}
+                            onMouseEnter={() => setActiveSuggestion(index)}
+                            className={cn(
+                              "flex w-full items-center justify-between gap-3 px-3.5 py-2 text-left transition-colors",
+                              index === activeSuggestion ? "bg-shell/70" : "hover:bg-shell/50",
+                            )}
+                          >
+                            <span className="min-w-0">
+                              <span className="block truncate text-[0.8rem] font-medium text-ink">
+                                {item.label}
+                              </span>
+                              <span className="block truncate text-[0.68rem] text-muted">
+                                {item.hint}
+                              </span>
+                            </span>
+                            <span className="shrink-0 text-[0.62rem] text-muted">↵</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="border-t border-line bg-shell/30 px-3.5 py-1.5 text-[0.64rem] text-muted">
+                    Only matching products are shown — results filter automatically as you type.
+                  </p>
+                </div>
               )}
-            </label>
+            </div>
 
             {hasFilters && (
               <button

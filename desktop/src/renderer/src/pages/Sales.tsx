@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Minus,
   Plus,
-  Search,
   ShoppingBag,
   Trash2,
   WifiOff,
@@ -15,6 +14,7 @@ import type {
   SaleRecordResult,
 } from "../../../shared/types";
 import { Button, Card, Input, PageHeader, Spinner } from "../components/ui";
+import { LiveSearch, type LiveSearchSuggestion } from "../components/LiveSearch";
 import { cn, formatDateTime, formatPrice } from "../lib/format";
 
 const PAYMENT_METHODS = ["Cash", "Card", "Online transfer"] as const;
@@ -78,18 +78,34 @@ export default function Sales({
   }, [load, refreshKey]);
 
   const filtered = useMemo(() => {
-    const term = query.trim().toLowerCase();
+    const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return products
       .filter((product) => product.inStock)
       .filter((product) => {
-        if (!term) return true;
-        return [product.name, product.sku, product.slug]
-          .join(" ")
-          .toLowerCase()
-          .includes(term);
+        if (words.length === 0) return true;
+        const haystack = [product.name, product.sku, product.slug].join(" ").toLowerCase();
+        return words.every((word) => haystack.includes(word));
       })
       .slice(0, 40);
   }, [products, query]);
+
+  const suggestions = useMemo<LiveSearchSuggestion[]>(
+    () =>
+      products
+        .filter((product) => product.inStock)
+        .map((product) => ({
+          label: product.name,
+          hint: [
+            product.sku,
+            stockLabel(product),
+            product.price === null ? "Set rate" : formatPrice(product.price),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          value: product.name,
+        })),
+    [products],
+  );
 
   const total = cart.reduce(
     (sum, line) => sum + (Number.parseInt(line.unitPrice || "0", 10) || 0) * line.quantity,
@@ -274,18 +290,13 @@ export default function Sales({
               {filtered.length} available
             </span>
           </div>
-          <label className="relative mt-3 block">
-            <Search
-              className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
-              aria-hidden
-            />
-            <Input
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-              placeholder="Search by name, SKU or slug…"
-              className="pl-10"
-            />
-          </label>
+          <LiveSearch
+            className="mt-3"
+            value={query}
+            onChange={setQuery}
+            suggestions={suggestions}
+            placeholder="Search by name, SKU or slug…"
+          />
 
           <div className="mt-4 max-h-[26rem] space-y-2 overflow-y-auto pr-1">
             {loading ? (

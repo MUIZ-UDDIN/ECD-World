@@ -1,11 +1,10 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowUp,
   ImagePlus,
   Link2,
   Plus,
-  Search,
   Star,
   Trash2,
   Upload,
@@ -13,6 +12,7 @@ import {
 } from "lucide-react";
 import type { Category, LocalProduct, ProductInput } from "../../../shared/types";
 import { Button, Card, Checkbox, Field, Input, Modal, Spinner, Textarea } from "./ui";
+import { LiveSearch, type LiveSearchSuggestion } from "./LiveSearch";
 import { cn, imageUrl, slugify } from "../lib/format";
 
 type FormState = {
@@ -115,6 +115,19 @@ export function ProductModal({
   const [form, setForm] = useState<FormState>(() => initialForm(product));
   const [cats, setCats] = useState<Category[]>(categories);
   const [categoryQuery, setCategoryQuery] = useState("");
+
+  const categorySuggestions = useMemo<LiveSearchSuggestion[]>(
+    () =>
+      cats.map((category) => ({
+        label: category.name,
+        hint:
+          category.count === undefined
+            ? `Collection · ${category.slug}`
+            : `Collection · ${category.count} ${category.count === 1 ? "product" : "products"}`,
+        value: category.name,
+      })),
+    [cats],
+  );
   const [newCategory, setNewCategory] = useState("");
   const [categoryError, setCategoryError] = useState<string | null>(null);
   const [creatingCategory, setCreatingCategory] = useState(false);
@@ -445,18 +458,14 @@ export function ProductModal({
                 {form.categories.length} selected
               </span>
             </div>
-            <label className="relative mt-3 block">
-              <Search
-                className="absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted"
-                aria-hidden
-              />
-              <Input
-                value={categoryQuery}
-                onChange={(event) => setCategoryQuery(event.target.value)}
-                placeholder="Search collections…"
-                className="py-1.5 pr-3 pl-8 text-[0.76rem]"
-              />
-            </label>
+            <LiveSearch
+              className="mt-3"
+              value={categoryQuery}
+              onChange={setCategoryQuery}
+              suggestions={categorySuggestions}
+              placeholder="Search collections…"
+              inputClassName="py-1.5 pr-8 pl-8 text-[0.76rem]"
+            />
             <div className="mt-2.5 max-h-44 space-y-2 overflow-y-auto pr-1">
               {cats.filter((category) =>
                 category.name.toLowerCase().includes(categoryQuery.trim().toLowerCase()),

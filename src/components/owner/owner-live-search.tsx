@@ -39,18 +39,20 @@ export function OwnerLiveSearch({
   const timerRef = useRef<number | null>(null);
 
   const paramsKey = JSON.stringify(params);
-  const initialRef = useRef(initialQuery);
   const paramsRef = useRef(params);
-  const lastSentRef = useRef(initialQuery.trim());
-  initialRef.current = initialQuery;
+  const sentRef = useRef<Set<string>>(new Set());
   paramsRef.current = params;
 
   useEffect(() => {
     const clean = initialQuery.trim();
-    // Only update the input for external URL changes (back/forward); our own
-    // live-filter navigation must never overwrite what the user is typing.
-    if (clean === lastSentRef.current) return;
-    lastSentRef.current = clean;
+    // Ignore echoes of our own live-filter navigations (even stale ones that
+    // arrive after the user kept typing); only external URL changes (back /
+    // forward / links) update the input.
+    if (sentRef.current.has(clean)) {
+      sentRef.current.delete(clean);
+      return;
+    }
+    sentRef.current.clear();
     setValue(initialQuery);
   }, [initialQuery]);
 
@@ -80,8 +82,8 @@ export function OwnerLiveSearch({
     query.delete("page");
     const qs = query.toString();
     const target = `${basePath}${qs ? `?${qs}` : ""}`;
-    if (clean === initialRef.current.trim()) return;
-    lastSentRef.current = clean;
+    if (`${window.location.pathname}${window.location.search}` === target) return;
+    sentRef.current.add(clean);
     startTransition(() => {
       router.replace(target, { scroll: false });
     });
@@ -136,7 +138,8 @@ export function OwnerLiveSearch({
   // Avoid linter warning for unused dependency key (params changes remount UI via server props).
   void paramsKey;
 
-  const showDropdown = focused;
+  // Dropdown opens only once the user starts typing, and lists only matches.
+  const showDropdown = focused && value.trim().length > 0;
   const hasQuery = value.trim().length > 0;
 
   return (
@@ -207,13 +210,11 @@ export function OwnerLiveSearch({
           className="absolute top-full right-0 left-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-line bg-white shadow-[0_18px_45px_-16px_rgba(27,58,44,0.45)]"
         >
           <p className="border-b border-line bg-shell/40 px-3.5 py-1.5 text-[0.62rem] font-semibold tracking-[0.14em] text-muted uppercase">
-            {hasQuery ? "Close matches" : "Recommended"}
+            Matches · {matches.length}
           </p>
           {matches.length === 0 ? (
             <p className="px-3.5 py-3 text-[0.78rem] text-muted">
-              {hasQuery
-                ? `No close match for “${value.trim()}” — the page is still filtering as you type.`
-                : "Start typing to filter and see suggestions."}
+              No match for “{value.trim()}” — the page is still filtering as you type.
             </p>
           ) : (
             <ul className="max-h-72 overflow-y-auto py-1">
@@ -248,7 +249,7 @@ export function OwnerLiveSearch({
             </ul>
           )}
           <p className="border-t border-line bg-shell/30 px-3.5 py-1.5 text-[0.64rem] text-muted">
-            Results filter automatically as you type — no Search button needed.
+            Only matching results are shown — the page filters automatically as you type.
           </p>
         </div>
       )}

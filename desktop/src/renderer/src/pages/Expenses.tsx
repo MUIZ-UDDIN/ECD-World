@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckCircle2, Plus, Receipt, Search, Trash2, X } from "lucide-react";
+import { CheckCircle2, Plus, Receipt, Trash2, X } from "lucide-react";
 import type { Expense } from "../../../shared/types";
 import { Button, Card, Field, Input, PageHeader, Select, Spinner } from "../components/ui";
+import { LiveSearch, type LiveSearchSuggestion } from "../components/LiveSearch";
 import { cn, formatDateTime, formatPrice } from "../lib/format";
 
 function isSameDay(iso: string, date: Date) {
@@ -85,11 +86,11 @@ export default function Expenses({
   }, [expenses]);
 
   const filtered = useMemo(() => {
-    const term = search.trim().toLowerCase();
+    const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
     return expenses.filter((expense) => {
       if (filterCategory !== "all" && expense.category !== filterCategory) return false;
-      if (!term) return true;
-      return [
+      if (words.length === 0) return true;
+      const haystack = [
         expense.category,
         expense.description,
         expense.worker,
@@ -97,10 +98,35 @@ export default function Expenses({
         formatDateTime(expense.createdAt),
       ]
         .join(" ")
-        .toLowerCase()
-        .includes(term);
+        .toLowerCase();
+      return words.every((word) => haystack.includes(word));
     });
   }, [expenses, filterCategory, search]);
+
+  const searchSuggestions = useMemo<LiveSearchSuggestion[]>(() => {
+    const list: LiveSearchSuggestion[] = [];
+    const seen = new Set<string>();
+    const push = (label: string, hint: string, value: string) => {
+      const key = value.trim().toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      list.push({ label, hint, value });
+    };
+    for (const name of categories) push(name, "Expense category", name);
+    for (const expense of expenses) {
+      if (expense.description) {
+        push(
+          expense.description,
+          [expense.category, expense.worker || "Shop", formatPrice(expense.amount)].join(" · "),
+          expense.description,
+        );
+      }
+      if (expense.worker && expense.worker !== "Shop") {
+        push(expense.worker, "Recorded by", expense.worker);
+      }
+    }
+    return list;
+  }, [categories, expenses]);
 
   const submit = async () => {
     setError(null);
@@ -326,18 +352,14 @@ export default function Expenses({
               <h2 className="text-[0.72rem] font-semibold tracking-[0.16em] text-muted uppercase">
                 Expenses · {filtered.length} of {expenses.length}
               </h2>
-              <label className="relative w-56">
-                <Search
-                  className="absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted"
-                  aria-hidden
-                />
-                <Input
-                  value={search}
-                  onChange={(event) => setSearch(event.target.value)}
-                  placeholder="Search expenses…"
-                  className="py-1.5 pr-3 pl-8 text-[0.78rem]"
-                />
-              </label>
+              <LiveSearch
+                className="w-56"
+                value={search}
+                onChange={setSearch}
+                suggestions={searchSuggestions}
+                placeholder="Search expenses…"
+                inputClassName="py-1.5 pr-8 pl-8 text-[0.78rem]"
+              />
             </div>
             <div className="mt-3 flex flex-wrap gap-1.5">
               <button

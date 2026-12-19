@@ -7,7 +7,6 @@ import {
   Minus,
   Plus,
   Printer,
-  Search,
   Trash2,
   UserPlus,
   Wallet,
@@ -32,6 +31,7 @@ import {
   Spinner,
   Textarea,
 } from "../components/ui";
+import { LiveSearch, type LiveSearchSuggestion } from "../components/LiveSearch";
 import { cn, formatDateTime, formatPrice, imageUrl } from "../lib/format";
 
 type CartLine = {
@@ -201,13 +201,37 @@ export default function Credit({
       .filter(
         (account) =>
           !term ||
-          [account.name, account.contactName, account.phone, account.address]
+          [account.name, account.contactName, account.phone, account.address, account.clientRef ?? ""]
             .join(" ")
             .toLowerCase()
             .includes(term),
       )
       .sort((a, b) => b.balance - a.balance || a.name.localeCompare(b.name));
   }, [activeAccounts, query]);
+
+  const accountSuggestions = useMemo<LiveSearchSuggestion[]>(() => {
+    const list: LiveSearchSuggestion[] = [];
+    const seen = new Set<string>();
+    const push = (label: string, hint: string, value: string) => {
+      const key = value.trim().toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      list.push({ label, hint, value });
+    };
+    for (const account of activeAccounts) {
+      push(
+        account.name,
+        [account.contactName, account.phone, formatPrice(account.balance)].filter(Boolean).join(" · "),
+        account.name,
+      );
+      if (account.contactName) {
+        push(account.contactName, `Contact · ${account.name}`, account.contactName);
+      }
+      if (account.phone) push(account.phone, `Phone · ${account.name}`, account.phone);
+      if (account.address) push(account.address, `Address · ${account.name}`, account.address);
+    }
+    return list;
+  }, [activeAccounts]);
 
   const accountInvoices = selectedAccount
     ? data.invoices.filter((invoice) => invoice.accountId === selectedAccount.id)
@@ -245,6 +269,24 @@ export default function Credit({
       )
       .slice(0, 40);
   }, [products, productQuery]);
+
+  const productSuggestions = useMemo<LiveSearchSuggestion[]>(
+    () =>
+      products
+        .filter((product) => product.inStock)
+        .map((product) => ({
+          label: product.name,
+          hint: [
+            product.sku,
+            product.stock === null ? "Untracked" : `${product.stock} left`,
+            product.price === null ? "Set rate" : formatPrice(product.price),
+          ]
+            .filter(Boolean)
+            .join(" · "),
+          value: product.name,
+        })),
+    [products],
+  );
 
   const cartTotal = cart.reduce(
     (sum, line) => sum + (Number.parseInt(line.unitPrice || "0", 10) || 0) * line.quantity,
@@ -540,18 +582,14 @@ export default function Credit({
               </h2>
               <span className="text-[0.68rem] text-muted">{activeAccounts.length}</span>
             </div>
-            <label className="relative mt-2.5 block">
-              <Search
-                className="absolute top-1/2 left-3 size-3.5 -translate-y-1/2 text-muted"
-                aria-hidden
-              />
-              <Input
-                value={query}
-                onChange={(event) => setQuery(event.target.value)}
-                placeholder="Search accounts…"
-                className="py-1.5 pr-3 pl-8 text-[0.78rem]"
-              />
-            </label>
+            <LiveSearch
+              className="mt-2.5"
+              value={query}
+              onChange={setQuery}
+              suggestions={accountSuggestions}
+              placeholder="Search accounts…"
+              inputClassName="py-1.5 pr-8 pl-8 text-[0.78rem]"
+            />
           </div>
           {loading ? (
             <p className="px-4 py-8 text-center text-[0.8rem] text-muted">Loading…</p>
@@ -1076,18 +1114,12 @@ export default function Credit({
       >
         <div className="grid gap-5 md:grid-cols-2">
           <div>
-            <label className="relative block">
-              <Search
-                className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
-                aria-hidden
-              />
-              <Input
-                value={productQuery}
-                onChange={(event) => setProductQuery(event.target.value)}
-                placeholder="Search products by name, SKU or slug…"
-                className="pl-10"
-              />
-            </label>
+            <LiveSearch
+              value={productQuery}
+              onChange={setProductQuery}
+              suggestions={productSuggestions}
+              placeholder="Search products by name, SKU or slug…"
+            />
             <div className="mt-3 max-h-80 space-y-2 overflow-y-auto pr-1">
               {filteredProducts.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-line px-4 py-8 text-center text-[0.8rem] text-muted">

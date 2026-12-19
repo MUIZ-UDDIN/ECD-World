@@ -1,7 +1,7 @@
 import Link from "next/link";
-import { Search } from "lucide-react";
 import { OrdersChannelFilter } from "@/components/owner/orders-channel-filter";
 import { OrdersFilter } from "@/components/owner/orders-filter";
+import { OwnerLiveSearch } from "@/components/owner/owner-live-search";
 import { OwnerPager } from "@/components/owner/pager";
 import { ChannelPill, ExportLink, PaymentPill, StatusPill } from "@/components/owner/ui";
 import { formatDate, formatPrice, STATUS_LABELS } from "@/lib/owner-format";
@@ -111,29 +111,18 @@ export default async function OwnerOrdersPage({
         ))}
       </div>
 
-      <form action="/owner/orders" className="mt-3 flex gap-2">
-        {active !== "all" && <input type="hidden" name="status" value={active} />}
-        {activeChannel !== "all" && <input type="hidden" name="channel" value={activeChannel} />}
-        <label className="relative flex-1">
-          <span className="sr-only">Search orders</span>
-          <Search
-            className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
-            aria-hidden
-          />
-          <input
-            name="q"
-            defaultValue={q}
-            placeholder="Reference, customer, phone or city…"
-            className="w-full rounded-full border border-line bg-white/70 py-2.5 pr-4 pl-10 text-[0.84rem] focus:border-forest focus:outline-none"
-          />
-        </label>
-        <button
-          type="submit"
-          className="rounded-full border border-line bg-white/70 px-4 text-[0.8rem] font-medium text-forest hover:border-forest/30"
-        >
-          Search
-        </button>
-      </form>
+      <div className="mt-3 flex gap-2">
+        <OwnerLiveSearch
+          basePath="/owner/orders"
+          initialQuery={q}
+          placeholder="Type reference, customer, phone or city…"
+          suggestions={data.suggestions}
+          params={{
+            ...(active !== "all" ? { status: active } : {}),
+            ...(activeChannel !== "all" ? { channel: activeChannel } : {}),
+          }}
+        />
+      </div>
 
       {orders.length === 0 ? (
         <div className="mt-5 rounded-2xl border border-dashed border-line bg-white/50 px-6 py-14 text-center">

@@ -1,11 +1,7 @@
 import type { ExpenseCategoryRow } from "@/lib/expense-categories";
 import type { RangeSelection } from "@/lib/owner-stats";
-import {
-  ownerAddExpenseAction,
-  ownerAddExpenseCategoryAction,
-  ownerDeleteExpenseAction,
-  ownerRemoveExpenseCategoryAction,
-} from "@/lib/owner-actions";
+import { ExpenseCategoryPicker } from "@/components/owner/expense-category-picker";
+import { ownerAddExpenseAction, ownerDeleteExpenseAction } from "@/lib/owner-actions";
 import { formatDateTime, formatPrice } from "@/lib/owner-format";
 import { cn } from "@/lib/utils";
 import { Receipt, Trash2 } from "lucide-react";
@@ -85,20 +81,8 @@ export function OwnerExpensesPanel({
         <p className="flex items-center gap-1.5 text-[0.66rem] font-semibold tracking-[0.12em] text-muted uppercase">
           <Receipt className="size-3.5 text-clay" aria-hidden /> Add expense
         </p>
-        <div className="mt-2 grid gap-1.5 sm:grid-cols-[9rem_7rem_1fr_auto]">
-          <select
-            name="category"
-            required
-            defaultValue={categoryNames[0] ?? ""}
-            aria-label="Expense category"
-            className="w-full rounded-lg border border-line bg-white px-2 py-1.5 text-[0.74rem] text-ink focus:border-forest focus:outline-none"
-          >
-            {categoryNames.map((category) => (
-              <option key={category} value={category}>
-                {category}
-              </option>
-            ))}
-          </select>
+        <div className="mt-2 grid gap-1.5 sm:grid-cols-[10rem_7rem_1fr_auto]">
+          <ExpenseCategoryPicker categories={categoryNames} />
           <input
             name="amount"
             inputMode="numeric"
@@ -122,48 +106,6 @@ export function OwnerExpensesPanel({
           </button>
         </div>
       </form>
-
-      <details className="mt-2.5 rounded-xl border border-line bg-cream/40 px-3 py-2">
-        <summary className="cursor-pointer text-[0.7rem] font-medium text-forest">
-          Manage categories · {categoryNames.length}
-        </summary>
-        <div className="mt-2 flex flex-wrap gap-1.5">
-          {categories.map((category) => (
-            <form
-              key={category.name}
-              action={ownerRemoveExpenseCategoryAction}
-              className="inline-flex items-center gap-1 rounded-full border border-line bg-white px-2 py-0.5 text-[0.68rem] text-ink"
-            >
-              <input type="hidden" name="name" value={category.name} />
-              <span>{category.name}</span>
-              <button
-                type="submit"
-                aria-label={`Remove expense category ${category.name}`}
-                title="Remove category (past expenses keep their label)"
-                className="cursor-pointer rounded-full p-0.5 text-muted transition-colors hover:bg-blush/50 hover:text-clay"
-              >
-                ×
-              </button>
-            </form>
-          ))}
-        </div>
-        <form action={ownerAddExpenseCategoryAction} className="mt-2 flex gap-1.5">
-          <input
-            name="name"
-            required
-            maxLength={40}
-            placeholder="New expense category…"
-            aria-label="New expense category"
-            className="min-w-0 flex-1 rounded-lg border border-line bg-white px-2.5 py-1.5 text-[0.74rem] text-ink focus:border-forest focus:outline-none"
-          />
-          <button
-            type="submit"
-            className="shrink-0 cursor-pointer rounded-full border border-line bg-white px-3 py-1.5 text-[0.7rem] font-medium text-forest transition-colors hover:border-forest/30"
-          >
-            Add category
-          </button>
-        </form>
-      </details>
 
       {data.items.length === 0 ? (
         <p className="mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center text-[0.78rem] leading-relaxed text-muted">

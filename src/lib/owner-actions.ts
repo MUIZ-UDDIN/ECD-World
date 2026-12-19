@@ -162,6 +162,20 @@ export async function ownerRemoveExpenseCategoryAction(formData: FormData) {
   revalidatePath("/owner", "layout");
 }
 
+export async function ownerAddExpenseCategoryValueAction(name: string) {
+  await requireOwner();
+  const result = await addExpenseCategory(String(name ?? ""));
+  revalidatePath("/owner", "layout");
+  return result;
+}
+
+export async function ownerRemoveExpenseCategoryValueAction(name: string) {
+  await requireOwner();
+  const result = await removeExpenseCategory(String(name ?? ""));
+  revalidatePath("/owner", "layout");
+  return result;
+}
+
 export async function ownerAddExpenseAction(formData: FormData) {
   await requireOwner();
   const owner = await currentOwner();

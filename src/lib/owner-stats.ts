@@ -726,10 +726,38 @@ export async function getOwnerCategoryGroups({ q = "" }: { q?: string } = {}) {
   if (uncategorised.length > 0) {
     groups.push({ slug: "uncategorised", name: "Uncategorised", products: uncategorised });
   }
+  const suggestionSeen = new Set<string>();
+  const suggestions: { label: string; hint?: string; value: string }[] = [];
+  const addSuggestion = (label: string, hint: string, value: string) => {
+    const key = value.toLowerCase();
+    if (!value || suggestionSeen.has(key) || suggestions.length >= 140) return;
+    suggestionSeen.add(key);
+    suggestions.push({ label, hint, value });
+  };
+  for (const category of categories) {
+    addSuggestion(category.name, "Collection", category.name);
+  }
+  for (const product of products) {
+    addSuggestion(
+      product.name,
+      [
+        product.sku,
+        product.price === null ? "On request" : formatPrice(product.price),
+        product.categories.map((category) => category.name).join(", ") || "Uncategorised",
+      ]
+        .filter(Boolean)
+        .join(" · "),
+      product.name,
+    );
+    if (product.sku) {
+      addSuggestion(product.sku, `SKU · ${product.name}`, product.sku);
+    }
+  }
   return {
     groups: groups.map((group) => ({ ...group, count: group.products.length })),
     totalProducts: products.length,
     matchedProducts: new Set(matched.map((product) => product.slug)).size,
+    suggestions,
   };
 }
 
@@ -762,7 +790,7 @@ export async function getOwnerOrders({
       : {}),
   };
   const requestedPage = Math.max(1, page);
-  const [total, firstBatch] = await Promise.all([
+  const [total, firstBatch, searchRows] = await Promise.all([
     prisma.order.count({ where }),
     prisma.order.findMany({
       where,
@@ -771,7 +799,34 @@ export async function getOwnerOrders({
       skip: (requestedPage - 1) * pageSize,
       take: pageSize,
     }),
+    prisma.order.findMany({
+      orderBy: { createdAt: "desc" },
+      take: 200,
+      select: { reference: true, customerName: true, phone: true, city: true, subtotal: true },
+    }),
   ]);
+  const suggestionSeen = new Set<string>();
+  const suggestions: { label: string; hint?: string; value: string }[] = [];
+  const addSuggestion = (label: string, hint: string, value: string) => {
+    const key = value.toLowerCase();
+    if (!value || suggestionSeen.has(key) || suggestions.length >= 120) return;
+    suggestionSeen.add(key);
+    suggestions.push({ label, hint, value });
+  };
+  for (const order of searchRows) {
+    addSuggestion(
+      order.reference,
+      `${order.customerName} · ${formatPrice(order.subtotal)} · ${order.city}`,
+      order.reference,
+    );
+    if (order.customerName && order.customerName !== "Walk-in customer") {
+      addSuggestion(order.customerName, `Customer · ${order.phone} · ${order.city}`, order.customerName);
+    }
+    if (order.phone && order.phone !== "—") {
+      addSuggestion(order.phone, `Phone · ${order.customerName}`, order.phone);
+    }
+    if (order.city) addSuggestion(order.city, "City", order.city);
+  }
   const pages = Math.max(1, Math.ceil(total / pageSize));
   const safePage = Math.min(requestedPage, pages);
   const items =
@@ -784,7 +839,7 @@ export async function getOwnerOrders({
           skip: (safePage - 1) * pageSize,
           take: pageSize,
         });
-  return { items, total, page: safePage, pages, pageSize };
+  return { items, total, page: safePage, pages, pageSize, suggestions };
 }
 
 export async function getOwnerOrder(id: string) {

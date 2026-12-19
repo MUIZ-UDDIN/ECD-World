@@ -46,7 +46,7 @@ Generate a key: `node -e "console.log(require('crypto').randomBytes(24).toString
 
 ## Desktop app — ECD World Manager (Staff + Owner modes)
 
-Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.4.0.exe` (Windows x64)
+Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.4.1.exe` (Windows x64)
 
 The login screen has two tabs: **Product manager** (staff account) and **Owner** (owner email/password).
 Staff get shop operations; the Owner tab opens a focused **Pricing & profit** workspace where the
@@ -143,9 +143,10 @@ The owner can check the shop from any phone or browser — no install needed:
   This month, All time or custom From -> To. CSV exports include expenses, credit ledger and summary
   of expenses/net profit/credit.
 - **Credit (`/owner/credit`):** dedicated page with **live search** — typing filters automatically
-  after a short pause (no Search button) and opens a dropdown of **Recommended / Close matches**
-  (accounts with contact, phone, balance; invoice references with remaining amount). Clicking a
-  suggestion or Enter applies it; Clear resets instantly. CSV export. Summary strip: Outstanding /
+  after a short pause (no Search button). The suggestion dropdown opens only once you start typing
+  and shows only matching results (“Matches · N”): accounts (contact, phone, balance) and invoice
+  references (account, total, remaining/Paid). Clicking a suggestion or Enter applies it; arrow keys
+  move; Escape closes; Clear resets instantly. CSV export. Summary strip: Outstanding /
   Credit given / Received. Each active account shows Owes / Advance / Settled and totals; expand its
   **Invoices & payments** for every invoice product line with **Paid / Partial / Unpaid + amount due**
   and payment history (which products each payment covered). Inline **Record payment** has optional
@@ -153,15 +154,21 @@ The owner can check the shop from any phone or browser — no install needed:
   oldest-first, true overpayment becomes advance). **Remove** hides ended accounts (history kept) into
   a collapsible **Removed accounts** list with **Restore**.
 - **Expenses (`/owner/expenses`):** dedicated page with date-range tabs, **live search** — filters
-  as you type (no Search button) with a **Recommended / Close matches** dropdown (expense categories,
-  recent notes, workers); the chosen date range is preserved in the URL while filtering. CSV export
-  (search-aware), total/entry count, category breakdown chips, add-expense form (active category,
-  amount, note), **Manage categories** (add/remove; past expenses keep labels), paginated deletable
-  list (20/page). Subtracted from net profit on Overview.
+  as you type (no Search button); its dropdown opens only once you type and lists only matching
+  results (categories, recent notes, workers). The chosen date range is preserved in the URL while
+  filtering. CSV export (search-aware), total/entry count, category breakdown chips, add-expense
+  form with a **searchable category dropdown** that combines picking a category and managing them:
+  search to filter, **trash icon** on every category to remove it (past expenses keep their labels,
+  at least one category must remain), and if the typed name doesn’t match an existing category an
+  **Add “… ” as new category** option appears inline. Paginated deletable list (20/page).
+  Subtracted from net profit on Overview.
 - **Orders:** filter by status AND channel — **Website vs Shop** (pills on desktop, two brand-styled
-  dropdowns on mobile), search, open an order (channel badge "Order came from"), change status and
-  payment method (logged as "Owner"). CSV export adds a Channel column.
-- **Stock (combined collection browser):** search by name/SKU/slug + CSV export. The main
+  dropdowns on mobile), **live search** (filters as you type; dropdown opens only while typing with
+  matching order references, customers, phones and cities), open an order (channel badge "Order came
+  from"), change status and payment method (logged as "Owner"). CSV export adds a Channel column.
+- **Stock (combined collection browser):** **live search** by name/SKU/slug (filters as you type;
+  dropdown with matching collections, product names and SKUs opens only while typing) + CSV export.
+  The main
   **Browse collections & products** browser lists every collection with its product count; expanding a
   collection shows the actual product stock rows (image, name, SKU, price, cost, stock badge) — there is
   no duplicate separate list. Clicking any product row opens the rounded detail popup (multi-image
@@ -169,17 +176,27 @@ The owner can check the shop from any phone or browser — no install needed:
   SKU/slug, last updated, collections, description, "View on website" link). Opening the popup locks
   background scroll; Esc/backdrop closes and restores it. Search auto-expands matching collections; an
   Uncategorised group appears when needed.
-- **Team (`/owner/team`):** one **Create account** card with a **Product manager / Owner** toggle
-  switches the form between the two account types (username for Product manager, email for Owner;
-  no separate creation forms). Accounts are listed in two groups below: **Owner accounts** (website
-  dashboard + desktop Owner tab; edit name/email/password, pause, remove; you cannot pause/remove the
-  account you are signed in with or the last active owner; history is never deleted) and
-  **Product managers / workers** (desktop Product manager app). Worker cards: **Edit** (name/username,
+- **Team (`/owner/team`):** one **Create account** card with a segmented **Product manager / Owner**
+  toggle switches the form between the two account types (username for Product manager, email for
+  Owner; no separate creation forms), with Name/Username/Password inputs aligned in one row and the
+  username length rules shown in the hint below instead of under a single field. All accounts live in
+  **one combined list** with a filter: **All accounts / Owners / Workers** (with counts and sorted
+  active-first). Owner cards carry the **Owner** badge and sign-in details for the website dashboard
+  + desktop Owner tab; you can edit name/email/password, pause, or remove (you cannot pause/remove
+  the account you are signed in with or the last active owner; history is never deleted). Worker
+  cards carry the **Worker** badge for the desktop Product manager app with **Edit** (name/username,
   password change with current password, or **Reset password** inside the edit popup), Pause/Activate,
   Delete, **View activity**; live **Online / Offline**, last login/seen, actions, shop sales count/value.
-  Removing any boss or worker login keeps orders, shop sales, expenses, credit and activity history.
-  Online = staff heartbeat within 75s. (Team header counts are labeled Worker accounts and the middle-dot
-  mojibake is fixed.)
+  Removing any owner or worker login keeps orders, shop sales, expenses, credit and activity history.
+  Online = staff heartbeat within 75s. (Team cleanup: duplicated creation forms removed, middle-dot
+  mojibake fixed.)
+- **Search everywhere:** every dashboard search (Credit, Expenses, Orders, Stock) is a live combobox
+  that filters automatically after typing; its dropdown stays closed on empty focus, opens only
+  when you type, and lists **only matches** with keyboard navigation, click-to-apply, Escape and Clear.
+  The storefront `/shop` filters panel has the same matching-only product suggestion dropdown, and the
+  header search dialog already filters live with only matches once you type. Desktop applies the same
+  live matcher to Credit accounts, credit-invoice product picker, Expenses, Products, collection
+  picker, Record sale and Owner Pricing (v2.4.1).
 - **Activity:** audit trail with filters (pills desktop, brand dropdown mobile): All activity / Orders
   / Payments / Top products / Worker activity / Low stock, plus an optional **member filter** from
   Team's "View activity" (`?member=<staffId>`, preserved across category filters, pagination and CSV
@@ -246,7 +263,7 @@ cd desktop
 npm install
 # optional: embed the default sync key so the client doesn't have to paste it
 # PowerShell: $env:SYNC_KEY="..."; npm run dist
-npm run dist        # → release/ECD World Manager Setup <version>.exe (currently 2.4.0)
+npm run dist        # → release/ECD World Manager Setup <version>.exe (currently 2.4.1)
 npm run dev         # dev mode with hot reload
 ```
 
@@ -285,7 +302,7 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
 - **Static key alone is useless:** `/api/sync` (GET/POST), `/api/sync/ping`, `/api/sync/upload` all
   require a valid `X-Staff-Token` JWT (active staff session or owner-desktop session) in addition to
   `SYNC_KEY`; identity is derived from the token, spoofed `worker`/`staffId` ignored, and desktop order
-  updates cannot touch payment methods. Desktop v2.4.0 sends the token from Electron main memory only,
+  updates cannot touch payment methods. Desktop v2.4.1 sends the token from Electron main memory only,
   never the renderer or storage; launch sync happens only after login.
 - **Owner vs staff pricing boundary:** `/api/owner/desktop-login` issues a separate `owner-desktop`
   JWT (audience `owner-desktop-session`, its own derived secret, 12h, only after owner password +
@@ -333,7 +350,7 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
   `will-navigate` allowlist (external links open in system browser), all permission requests denied;
   preload exposes no token, localStorage/sessionStorage empty (the only same-origin storage is the
   storefront cart/wishlist).
-- **Verified live (v2.4.0):** static-key-only sync GET/POST/ping/upload → 401; forged staff token → 401;
+- **Verified live (v2.4.1):** static-key-only sync GET/POST/ping/upload → 401; forged staff token → 401;
   snapshot contains no owner keys; spoofed worker/staffId ignored & payment unchanged; staff snapshot
   `costPrice: null`, staff cost tamper ignored while owner-desktop pricing updates cost/price; auto-SKU;
   two uploaded photos stored WebP; custom collection + expense category add/remove (expense validation
@@ -341,21 +358,26 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
   specific-product payment allocated only to the chosen product (100 to Product One, 0 to Product Two;
   spill-over to other unpaid products only when selected amount exceeds due), print options unpaid-only
   vs paid+unpaid with statuses/dues, Remove/Restore account; Credit (`/owner/credit`) and Expenses
-  (`/owner/expenses`) are dedicated 7-tab pages with **live type-to-filter search + Recommended/Close
-  matches dropdown** (no Search button; clear resets, range preserved on expenses), Expenses also has
-  range tabs, pager and manage categories; Overview keeps summary cards linking to them; Team uses one
-  **Create account** card with a Product manager / Owner toggle (no separate creation forms) and lists
-  Owner accounts + Product managers/workers; Stock combines the “Browse collections & products” browser
-  with the real clickable product stock rows (detail popup inside each expanded collection, no separate
-  list); desktop Products & website /shop expandable collection browsers; Team grouped Owner accounts
-  + Worker accounts, mojibake fixed, create second owner → pause → remove tested, self pause/remove
-  disabled; OwnerUser migration login works; CSV exports; SVG upload 415; XSS probe safe; cookie flags
-  HttpOnly/Secure/Lax; headers; limiters; desktop v2.4.0 staff + owner modes.
+  (`/owner/expenses`) are dedicated 7-tab pages with **live type-to-filter search** whose dropdowns
+  open only while typing and list only matching results (“Matches · N”, no empty-focus “Recommended”
+  panel; no Search button; clear resets, range preserved on expenses); Expenses combines category
+  selection + management in one searchable dropdown (delete icon per category, inline Add “new
+  category” when no exact match), range tabs, pager; Orders and Stock have the same live matching
+  dropdown search; `/shop` has matching-only product suggestions; Overview keeps summary cards linking
+  to Credit/Expenses; Team uses one **Create account** card with a Product manager / Owner toggle and
+  one combined accounts list filtered by All accounts / Owners / Workers (Owner and Worker cards,
+  edit/pause/remove, aligned Name/Username/Password inputs); Stock combines the “Browse collections &
+  products” browser with the real clickable product stock rows (detail popup inside each expanded
+  collection, no separate list); desktop Products & website /shop expandable collection browsers;
+  mojibake fixed, create second owner → pause → remove tested, self pause/remove disabled; OwnerUser
+  migration login works; CSV exports; SVG upload 415; XSS probe safe; cookie flags HttpOnly/Secure/Lax;
+  headers; limiters; desktop v2.4.1 live search dropdowns on every desktop search box + staff and
+  owner modes.
 - **Dependency audit:** desktop `npm audit --omit=dev` → 0 vulnerabilities; website runtime packages
   clean. `npm audit` reports 4 high advisories in Prisma CLI/config build tooling (`deepmerge-ts`,
   `effect`) — not reachable from runtime routes or untrusted input; fixing requires the Prisma 7 major
   upgrade (tracked). CSP keeps `'unsafe-inline'` for scripts/styles required by Next.js inline
-  bootstrap/styles. **Install desktop v2.4.0.**
+  bootstrap/styles. **Install desktop v2.4.1.**
 
 ## Ordering rules
 

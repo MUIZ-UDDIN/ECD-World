@@ -1,4 +1,4 @@
-import { Search } from "lucide-react";
+import { OwnerLiveSearch } from "@/components/owner/owner-live-search";
 import { StockList, type StockProduct } from "@/components/owner/stock-list";
 import { ExportLink } from "@/components/owner/ui";
 import { formatDate } from "@/lib/owner-format";
@@ -36,35 +36,14 @@ export default async function OwnerStockPage({
         />
       </div>
 
-      <form action="/owner/stock" className="mt-5 flex gap-2">
-        <label className="relative flex-1">
-          <span className="sr-only">Search stock</span>
-          <Search
-            className="absolute top-1/2 left-3.5 size-4 -translate-y-1/2 text-muted"
-            aria-hidden
-          />
-          <input
-            name="q"
-            defaultValue={q}
-            placeholder="Search products by name, SKU or slug…"
-            className="w-full rounded-full border border-line bg-white/70 py-2.5 pr-4 pl-10 text-[0.84rem] focus:border-forest focus:outline-none"
-          />
-        </label>
-        <button
-          type="submit"
-          className="rounded-full border border-line bg-white/70 px-4 text-[0.8rem] font-medium text-forest hover:border-forest/30"
-        >
-          Search
-        </button>
-        {term && (
-          <a
-            href="/owner/stock"
-            className="inline-flex items-center rounded-full border border-line bg-white/70 px-4 text-[0.8rem] font-medium text-muted hover:border-forest/30 hover:text-forest"
-          >
-            Clear
-          </a>
-        )}
-      </form>
+      <div className="mt-5 flex gap-2">
+        <OwnerLiveSearch
+          basePath="/owner/stock"
+          initialQuery={term}
+          placeholder="Search products by name, SKU or slug…"
+          suggestions={data.suggestions}
+        />
+      </div>
 
       <div className="mt-5 rounded-2xl border border-line bg-white/70">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">

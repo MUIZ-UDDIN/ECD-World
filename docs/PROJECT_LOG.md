@@ -4,6 +4,59 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-19 — Expense category picker; unified Team accounts filter; matches-only live dropdowns across dashboard/shop/desktop (v2.4.1)
+
+- **Expense category picker:** new `ExpenseCategoryPicker` server-action client combobox replaces the
+  plain `<select>` + separate “Manage categories” details inside the add-expense form. It has a
+  search box, list of categories each with a **trash icon** to remove (`ownerRemoveExpenseCategoryValueAction`,
+  past expenses keep labels, last category protected), and an inline **Add “name” as new category**
+  row when the typed text has no exact match (`ownerAddExpenseCategoryValueAction`). Selected category
+  stays in a hidden `category` field; closing/opening keeps state in sync after `router.refresh()`.
+- **Team single list + aligned create form:** new `TeamAccountsPanel` combines Owner and Worker cards
+  into one sorted list with a filter (**All accounts / Owners / Workers** with counts, active first;
+  owner card Edit/Pause/Remove with self/last-owner guards, worker card Edit/View activity/Pause/Delete
+  plus online/last seen/actions/sales). `team/page.tsx` now shows `TeamAccountCreator` + one accounts
+  panel (removed separate “Owner accounts” / “Product managers / workers” sections and old creation
+  paths). `TeamAccountCreator` removed the inline username-rule text under Username and moved the
+  3–24-character rule into the full-width hint paragraph below, so Name/Username/Password inputs align.
+- **Search dropdowns only while typing, matches only:** `OwnerLiveSearch` now opens the dropdown only
+  when the input has text (`focused && value.trim().length > 0`), shows **Matches · N** (no empty-focus
+  “Recommended” panel), filters suggestions to only matching words, and guards server-prop echoes with a
+  sent-values set (plus browser URL comparison) so live debounce navigation never overwrites typing or
+  races on stale server props. Applied everywhere: Credit (account/contact/phone/invoice suggestions),
+  Expenses (categories/notes/workers), Orders (new `getOwnerOrders().suggestions` refs/customers/phones/
+  cities), Stock (new `getOwnerCategoryGroups().suggestions` collections/products/SKUs). Debounced URL
+  filter, preserved params (range/status/channel), keyboard arrows/Enter/Escape, Clear.
+- **Storefront `/shop` live search:** `shop-browser.tsx` search now has a matching-only product
+  suggestion dropdown (opens only while typing; “Matches · N”; arrow keys/Enter/Escape; click applies
+  name; Clear) while still filtering the grid live. Header `SearchDialog` already live-filtered only
+  matches when typing (verified unchanged). Also updated shop-browser search bar to show a search icon.
+- **Desktop live search (v2.4.1):** new `desktop/src/renderer/src/components/LiveSearch.tsx` combobox
+  (search icon, Clear, dropdown opens only while typing, only matching options, Matches · N, keyboard nav,
+  click applies). Wired into **all desktop search boxes**: Credit accounts, Credit invoice product
+  picker, Expenses, Products, ProductModal collections, Record sale product picker, Owner Pricing.
+  Product suggestions come from full product lists (Products loads up to 500 for suggestions); Expenses
+  filter switched to word-based matching. No other desktop behavior changed.
+- **Data restore:** default expense category **Tea & food** was missing from the local/shared DB at
+  position 1 (existing real expense `woker` still referenced it); restored as `Tea & food` position 1
+  → all 6 default categories present; no other real data changed.
+- **Verified locally (Chromium + Electron, real data untouched):** expenses live search no dropdown on
+  focus, matches-only on “Tea”; category picker search filters, trash icon present, add “V13 Test Cat”
+  persisted, select, remove via trash persisted & fell back, cleaned; credit focus-empty no dropdown,
+  “Matches” for “d j”, URL `?q=d+j`, ArrowDown+Enter selected `d j school nomal`, Clear; orders/stock
+  dropdowns matched only; Team panel single filter list, filter Owners/Workers counts/rows switch,
+  Name/Username/Password boxes same y/height, hint moved below, toggle created one Product manager
+  (`v13pm`) and one Owner (`v13owner@example.com`) (slow local Neon refresh ~15s; cleaned), edit owner
+  modal opens; shop `/shop` dropdown matched only “pink”, click applied, grid filtered; header search
+  dialog hides Browse once typing; console errors none. Desktop Electron e2e: all 7 search inputs
+  verified (no dropdown on empty focus, Matches heading, all options match typed words, click applies,
+  Clear resets; owner pricing hint shows Cost, filtered `1 of 52 products`, clear `52 of 52`), owner
+  login works, page/console errors none, DB counts `[52,5,1,1,1,6,2]`.
+- **Desktop installer v2.4.1** built (`desktop/release/ECD World Manager Setup 2.4.1.exe`, unsigned,
+  SYNC_KEY embedded in main); old 2.4.0 exe/blockmap removed; win-unpacked refreshed.
+
+---
+
 ## 2026-12-19 — Live search with suggestion dropdowns on Credit/Expenses; single Team create card with Product/Owner toggle
 
 - **OwnerLiveSearch component:** reusable client combobox used by `/owner/credit` and

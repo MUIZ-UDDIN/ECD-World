@@ -154,9 +154,6 @@ export function TeamAccountCreator() {
                 required
                 className={field}
               />
-              <span className="mt-1 block text-[0.64rem] text-muted">
-                3–24 characters: letters, numbers, dot, dash or underscore.
-              </span>
             </label>
           )}
 
@@ -214,8 +211,8 @@ export function TeamAccountCreator() {
           ) : (
             <>
               <UserRound className="mt-0.5 size-3.5 shrink-0" aria-hidden />
-              Product managers use their username and password on the desktop app&apos;s Product
-              manager tab.
+              Product managers use their username (3–24 characters: letters, numbers, dot, dash or
+              underscore) and password on the desktop app&apos;s Product manager tab.
             </>
           )}
         </p>
