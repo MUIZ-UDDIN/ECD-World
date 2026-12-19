@@ -229,6 +229,8 @@ function ActiveAccount({ account }: { account: OwnerCreditAccount }) {
 export function OwnerCreditPanel({
   accounts,
   totals,
+  standalone = false,
+  emptyText,
 }: {
   accounts: OwnerCreditAccount[];
   totals: {
@@ -240,6 +242,8 @@ export function OwnerCreditPanel({
     archived: number;
     withBalance: number;
   };
+  standalone?: boolean;
+  emptyText?: string;
 }) {
   const active = accounts.filter((account) => !account.archived);
   const archived = accounts.filter((account) => account.archived);
@@ -247,21 +251,26 @@ export function OwnerCreditPanel({
   return (
     <section
       id="credit"
-      className="flex flex-col rounded-2xl border border-line bg-white/70 p-4 sm:p-5"
+      className={cn(
+        "flex flex-col",
+        !standalone && "rounded-2xl border border-line bg-white/70 p-4 sm:p-5",
+      )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="text-[0.62rem] font-semibold tracking-[0.16em] text-muted uppercase">
-            Credit · Udhaar
-          </p>
-          <h2 className="mt-0.5 font-display text-xl leading-tight text-forest">
-            Company &amp; school credit
-          </h2>
+      {!standalone && (
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="text-[0.62rem] font-semibold tracking-[0.16em] text-muted uppercase">
+              Credit · Udhaar
+            </p>
+            <h2 className="mt-0.5 font-display text-xl leading-tight text-forest">
+              Company &amp; school credit
+            </h2>
+          </div>
+          <Wallet className="size-5 text-clay" aria-hidden />
         </div>
-        <Wallet className="size-5 text-clay" aria-hidden />
-      </div>
+      )}
 
-      <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+      <div className={cn("grid grid-cols-3 gap-2 text-center", !standalone && "mt-3")}>
         <div className="rounded-xl border border-line bg-cream/50 px-2 py-2">
           <p className="text-[0.58rem] font-semibold tracking-[0.1em] text-muted uppercase">
             Outstanding
@@ -284,11 +293,16 @@ export function OwnerCreditPanel({
 
       {active.length === 0 ? (
         <p className="mt-4 rounded-xl border border-dashed border-line px-4 py-8 text-center text-[0.78rem] leading-relaxed text-muted">
-          No active credit accounts. Create a company or school in the desktop app&apos;s Credit
-          page, then credit invoices and payments show up here.
+          {emptyText ??
+            "No active credit accounts. Create a company or school in the desktop app's Credit page, then credit invoices and payments show up here."}
         </p>
       ) : (
-        <ul className="mt-3 max-h-[28rem] space-y-2.5 overflow-y-auto pr-1">
+        <ul
+          className={cn(
+            "mt-3 space-y-2.5",
+            !standalone && "max-h-[28rem] overflow-y-auto pr-1",
+          )}
+        >
           {active.map((account) => (
             <ActiveAccount key={account.id} account={account} />
           ))}

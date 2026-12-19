@@ -4,6 +4,34 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-19 — Restore dedicated Credit & Expenses pages; combine Stock collections with the product list
+
+- **Dashboard layout revision:** owner request reversed the single-page consolidation. Overview again
+  keeps only headline cards (Revenue, Net profit after expenses, Credit outstanding, Stock alerts — the
+  last two link to their pages), chart/payment methods, recent orders/worker activity, top products/low
+  stock. Removed both in-page panels and their extra queries.
+- **Dedicated Credit page (`/owner/credit`):** search box + clear, CSV export, standalone
+  `OwnerCreditPanel` (summary strip, active accounts with items Paid/Partial/Unpaid + due, inline
+  payment with specific-product checkboxes, Remove/Restore removed accounts). Page rendered directly
+  (no redirect).
+- **Dedicated Expenses page (`/owner/expenses`):** date range tabs, search (category/note/worker),
+  CSV (also supports q), total/count summary, add form, Manage categories, category breakdown, list
+  with pagination (20/page), standalone panel. No redirect.
+- **Nav:** restored 7-tab floating nav (Overview/Orders/Stock/Credit/Expenses/Team/Activity); verified
+  all 7 fit on 390px mobile (364/364px).
+- **Stock combined browser:** removed category chips, separate StockList and pagination; the
+  “Browse collections & products” section is now the product list. Expanding a collection renders the
+  full stock rows (image, SKU, price/cost, stock badge); clicking a product opens the existing full
+  detail popup. Search filters collections (auto-expanded when searching), includes an Uncategorised
+  group; 6 groups currently. Desktop Products / website /shop expanders unchanged.
+- **Verified locally:** build/typecheck pass; browser e2e — Overview has no Credit/Expenses panels and
+  summary cards link to /owner/credit & /owner/expenses; Credit page search + account/payment forms;
+  Expenses add/search/delete; Stock combined expander + detail popup; mobile nav fit; console errors
+  none; test expense cleaned up; real data untouched.
+- **No desktop changes** — installer remains v2.4.0.
+
+---
+
 ## 2026-12-19 — Product-level credit payments + print paid/unpaid selector, consolidated Overview, expandable collections, dynamic expense categories, owner accounts (v2.4.0)
 
 - **Schema:** `OwnerUser` (migrated existing `owner:email`/`owner:credential` into first owner),

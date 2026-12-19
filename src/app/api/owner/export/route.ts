@@ -376,8 +376,20 @@ export async function GET(request: Request) {
   }
 
   if (type === "expenses") {
+    const q = (url.searchParams.get("q") ?? "").trim();
+    const filters: Prisma.ExpenseWhereInput[] = [];
+    if (createdAt) filters.push({ createdAt });
+    if (q) {
+      filters.push({
+        OR: [
+          { description: { contains: q, mode: "insensitive" } },
+          { category: { contains: q, mode: "insensitive" } },
+          { worker: { contains: q, mode: "insensitive" } },
+        ],
+      });
+    }
     const expenses = await prisma.expense.findMany({
-      where: createdAt ? { createdAt } : {},
+      where: filters.length > 0 ? { AND: filters } : {},
       orderBy: { createdAt: "desc" },
     });
     const rows: Row[] = [["Date", "Category", "Description", "Recorded by", "Amount (PKR)"]];

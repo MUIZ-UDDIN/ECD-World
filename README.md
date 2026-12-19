@@ -136,28 +136,34 @@ the online dashboard at `/owner`.
 The owner can check the shop from any phone or browser — no install needed:
 
 - **Login:** `/owner/login` with any active **Owner account** email + password (managed on the Team page; the original credential was migrated into the first OwnerUser). Session cookie, 30 days, escalating lockout.
-- **Overview (single-page command centre):** 4 headline cards — **Revenue**, **Net profit after
-  expenses** (gross profit minus shop expenses), **Credit outstanding**, and **Stock alerts** — then
-  revenue chart + payment methods, recent orders + worker activity, top products + low stock, and two
-  scrollable in-page panels: **Credit (Udhaar)** and **Shop expenses**. Both Credit and Expenses now
-  live directly on Overview (no separate tabs/pages; `/owner/credit` and `/owner/expenses` redirect to
-  the anchors). Range tabs: Last 7 / 30 / 90 days, This month, All time or custom From -> To. Credit
-  panel: outstanding/given/received, active accounts with Owes/Advance/Settled, invoice lines with
-  **Paid / Partial / Unpaid + due**, payments with the products they covered, inline **Record payment**
-  with optional product checkboxes (settle specific products; extra settles other unpaid lines then
-  advance), **Remove** account, and removed accounts with **Restore**. Expenses panel: range total,
-  category breakdown chips, add form, manage categories (add/remove — past expenses keep labels),
-  deletable list. CSV exports include expenses, credit ledger and summary of expenses/net profit/credit.
+- **Overview:** 4 headline cards — **Revenue**, **Net profit after expenses** (gross profit minus
+  shop expenses, links to Expenses), **Credit outstanding** (links to Credit), and **Stock alerts** —
+  plus revenue chart + payment methods, recent orders + worker activity, top products + low stock.
+  Credit and Expenses each have their own dedicated pages (below). Range tabs: Last 7 / 30 / 90 days,
+  This month, All time or custom From -> To. CSV exports include expenses, credit ledger and summary
+  of expenses/net profit/credit.
+- **Credit (`/owner/credit`):** dedicated page with search (company/contact/phone/invoice) and CSV
+  export. Summary strip: Outstanding / Credit given / Received. Each active account shows Owes /
+  Advance / Settled and totals; expand its **Invoices & payments** for every invoice product line with
+  **Paid / Partial / Unpaid + amount due** and payment history (which products each payment covered).
+  Inline **Record payment** has optional product checkboxes so a customer can pay for specific products
+  (extra settles other unpaid products oldest-first, true overpayment becomes advance). **Remove**
+  hides ended accounts (history kept) into a collapsible **Removed accounts** list with **Restore**.
+- **Expenses (`/owner/expenses`):** dedicated page with date-range tabs, search (category/note/worker),
+  CSV export, total/entry count, category breakdown chips, add-expense form (active category, amount,
+  note), **Manage categories** (add/remove; past expenses keep labels), paginated deletable list
+  (20/page), and pending sync info. Subtracted from net profit on Overview.
 - **Orders:** filter by status AND channel — **Website vs Shop** (pills on desktop, two brand-styled
   dropdowns on mobile), search, open an order (channel badge "Order came from"), change status and
   payment method (logged as "Owner"). CSV export adds a Channel column.
-- **Stock:** category count chips (All + every collection with product count) filter the list
-  (`?category=slug`, preserved across pagination/search); an expandable **Browse collections & products**
-  panel reveals the products and stock inside each collection; each product banner is clickable and
-  opens a rounded detail popup (all corners rounded, multi-image gallery, stock/published/featured/sale
-  pills, price, cost price, regular price, full wrapping SKU/slug, last updated, collections,
-  description, and a "View on website" link). Opening the popup locks background scroll; Esc/backdrop
-  closes and restores it.
+- **Stock (combined collection browser):** search by name/SKU/slug + CSV export. The main
+  **Browse collections & products** browser lists every collection with its product count; expanding a
+  collection shows the actual product stock rows (image, name, SKU, price, cost, stock badge) — there is
+  no duplicate separate list. Clicking any product row opens the rounded detail popup (multi-image
+  gallery, stock/published/featured/sale pills, price, cost price, regular price, full wrapping
+  SKU/slug, last updated, collections, description, "View on website" link). Opening the popup locks
+  background scroll; Esc/backdrop closes and restores it. Search auto-expands matching collections; an
+  Uncategorised group appears when needed.
 - **Team (`/owner/team`):** accounts are separated into **Owner accounts** (website dashboard + desktop
   Owner tab; create your own owner credentials with name/email/password, edit, pause, remove; you cannot
   pause/remove the account you are signed in with or the last active owner; history is never deleted) and
@@ -196,16 +202,18 @@ The owner can check the shop from any phone or browser — no install needed:
   serverless + DB stampede; the loading skeleton already gives instant feedback on click.
   Production functions run in `sin1` next to the Neon database (`vercel.json`). `favicon.ico` is
   present (no console 404).
-- **Floating pill navigation** with 5 tabs (Overview / Orders / Stock / Team / Activity) — stacked
-  icons+labels on mobile, pills on desktop. Credit and Expenses were merged into Overview to keep the
-  dashboard simple; old `/owner/credit` and `/owner/expenses` URLs redirect to `#credit` / `#expenses`.
+- **Floating pill navigation** with 7 tabs (Overview / Orders / Stock / Credit / Expenses / Team /
+  Activity) — compact stacked icons+labels on mobile (all 7 fit inside the pill), pills on desktop.
+  Credit and Expenses are dedicated pages again (not merged into Overview); `/owner/credit` and
+  `/owner/expenses` render their pages.
 - **Storefront collection explorer:** `/shop` shows collection counts and an expandable **Browse by
   collection** panel with each collection's products, prices and stock status (plus the existing
   category filter pills and shop links).
-- **Pagination everywhere:** shared `OwnerPager` (same style as Stock) with **Prev / page numbers /
-  Next** and *Showing X–Y of Z* on Stock (20/page), Orders (10/page), Activity (20/page) and Expenses
-  (25/page). Page links keep the active filters, channel, category, search, range, activity category and
-  member filter; changing a filter resets to page 1.
+- **Pagination everywhere it is needed:** shared `OwnerPager` with **Prev / page numbers /
+  Next** and *Showing X–Y of Z* on Orders (10/page), Activity (20/page) and Expenses (20/page). Page
+  links keep the active filters, channel, search, range, activity category and member filter; changing
+  a filter resets to page 1. Stock uses the expandable collection browser (all products grouped by
+  collection, search filters inside).
 - **CSV export:** Export menu on Overview lets you pick the report (summary, revenue by period, orders,
   payment methods, top products, stock, expenses, credit ledger, activity), choose **Current range or
   Custom From -> To dates** and Download CSV. Export CSV buttons on Orders (respects status/search), Stock
@@ -325,13 +333,15 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
   before removal, removed category rejected for new entries); credit invoice items with `clientRef`,
   specific-product payment allocated only to the chosen product (100 to Product One, 0 to Product Two;
   spill-over to other unpaid products only when selected amount exceeds due), print options unpaid-only
-  vs paid+unpaid with statuses/dues, Remove/Restore account; owner dashboard consolidated Overview
-  (5-tab nav, Credit + Expenses panels, product checkboxes, status/due lines, category manage, add/delete
-  expenses), old pages redirect to anchors, expandable collections in dashboard Stock, desktop Products
-  and website /shop; Team grouped Owner accounts + Worker accounts, mojibake fixed, create second owner →
-  pause → remove tested, self pause/remove disabled; OwnerUser migration login works; CSV exports; SVG
-  upload 415; XSS probe safe; cookie flags HttpOnly/Secure/Lax; headers; limiters; desktop v2.4.0
-  staff + owner modes.
+  vs paid+unpaid with statuses/dues, Remove/Restore account; Credit (`/owner/credit` with search)
+  and Expenses (`/owner/expenses` with range tabs/search/pager/manage categories) are dedicated
+  7-tab pages, removed from Overview; Overview keeps summary cards linking to them; Stock combines the
+  “Browse collections & products” browser with the real clickable product stock rows (detail popup
+  inside each expanded collection, no duplicate list); desktop Products & website /shop expandable
+  collection browsers; Team grouped Owner accounts + Worker accounts, mojibake fixed, create second
+  owner → pause → remove tested, self pause/remove disabled; OwnerUser migration login works; CSV
+  exports; SVG upload 415; XSS probe safe; cookie flags HttpOnly/Secure/Lax; headers; limiters;
+  desktop v2.4.0 staff + owner modes.
 - **Dependency audit:** desktop `npm audit --omit=dev` → 0 vulnerabilities; website runtime packages
   clean. `npm audit` reports 4 high advisories in Prisma CLI/config build tooling (`deepmerge-ts`,
   `effect`) — not reachable from runtime routes or untrusted input; fixing requires the Prisma 7 major
@@ -362,8 +372,8 @@ prisma/
 src/
   app/
     (store)/             storefront (force-dynamic — the build never touches the DB)
-    owner/               online owner dashboard (/owner/login, overview with Credit + Expenses panels,
-                         orders, stock, team, activity; /owner/credit and /owner/expenses redirect)
+    owner/               online owner dashboard (/owner/login, overview, orders, stock browser,
+                         credit, expenses, team, activity)
     api/
       orders/            POST - create order, validate stock, decrement stock, log activity
       owner/export/      GET - session-gated CSV exports (summary, revenue, orders, payments, products, stock, expenses, credit, activity)

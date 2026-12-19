@@ -70,7 +70,7 @@ export function StockList({ items }: { items: StockProduct[] }) {
 
   return (
     <>
-      <ul className="mt-5 space-y-2.5">
+      <ul className="space-y-2.5">
         {items.map((product) => {
           const low = product.inStock && product.stock !== null && product.stock <= 5;
           return (

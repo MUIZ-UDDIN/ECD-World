@@ -1,63 +1,19 @@
-import Link from "next/link";
 import { Search } from "lucide-react";
-import { OwnerPager } from "@/components/owner/pager";
-import { StockList } from "@/components/owner/stock-list";
+import { StockList, type StockProduct } from "@/components/owner/stock-list";
 import { ExportLink } from "@/components/owner/ui";
-import { formatDate, formatPrice } from "@/lib/owner-format";
-import { getOwnerCategoryGroups, getOwnerStock } from "@/lib/owner-stats";
-import { cn } from "@/lib/utils";
+import { formatDate } from "@/lib/owner-format";
+import { getOwnerCategoryGroups } from "@/lib/owner-stats";
 
 export const dynamic = "force-dynamic";
 
 export default async function OwnerStockPage({
   searchParams,
 }: {
-  searchParams: Promise<{ q?: string; page?: string; category?: string }>;
+  searchParams: Promise<{ q?: string }>;
 }) {
-  const { q = "", page: pageParam, category = "" } = await searchParams;
-  const page = Math.max(1, Number.parseInt(pageParam ?? "1", 10) || 1);
-  const categorySlug = category.trim();
-  const [data, groups] = await Promise.all([
-    getOwnerStock({ q, page, pageSize: 20, category: categorySlug }),
-    getOwnerCategoryGroups(),
-  ]);
-  const activeCategory = data.categoryCounts.find((item) => item.slug === categorySlug);
-
-  const href = (target: number) => {
-    const params = new URLSearchParams();
-    if (q) params.set("q", q);
-    if (categorySlug) params.set("category", categorySlug);
-    if (target > 1) params.set("page", String(target));
-    const query = params.toString();
-    return `/owner/stock${query ? `?${query}` : ""}`;
-  };
-
-  const chipHref = (slug: string) => {
-    const params = new URLSearchParams();
-    if (q) params.set("q", q);
-    if (slug) params.set("category", slug);
-    const query = params.toString();
-    return `/owner/stock${query ? `?${query}` : ""}`;
-  };
-
-  const items = data.items.map((product) => ({
-    slug: product.slug,
-    name: product.name,
-    sku: product.sku ?? "",
-    price: product.price,
-    costPrice: product.costPrice,
-    regularPrice: product.regularPrice,
-    stock: product.stock,
-    onSale: product.onSale,
-    inStock: product.inStock,
-    featured: product.featured,
-    published: product.published,
-    shortDescription: product.shortDescription,
-    description: product.description,
-    updatedAt: formatDate(product.updatedAt),
-    categories: product.categories,
-    images: product.images,
-  }));
+  const { q = "" } = await searchParams;
+  const term = q.trim();
+  const data = await getOwnerCategoryGroups({ q: term });
 
   return (
     <div>
@@ -69,18 +25,14 @@ export default async function OwnerStockPage({
           <h1 className="mt-1 font-display text-[2rem] leading-tight tracking-[-0.02em] text-forest">
             Stock
           </h1>
-          <p className="mt-1.5 text-[0.84rem] text-muted">
-            {data.total} {data.total === 1 ? "product" : "products"}
-            {activeCategory ? ` in ${activeCategory.name}` : ""}
-            {q ? ` matching “${q}”` : ""}
-            {!activeCategory && data.categoryCounts.length > 0
-              ? ` · ${data.totalProducts} in the catalogue`
-              : ""}{" "}
-            · updated by the product manager on the desktop app
+          <p className="mt-1.5 max-w-2xl text-[0.84rem] text-muted">
+            {data.totalProducts} products in {data.groups.length} collections
+            {term ? ` · ${data.matchedProducts} matching “${term}”` : ""} · click any product for
+            full details and stock history info
           </p>
         </div>
         <ExportLink
-          href={`/api/owner/export?type=stock${q ? `&q=${encodeURIComponent(q)}` : ""}`}
+          href={`/api/owner/export?type=stock${term ? `&q=${encodeURIComponent(term)}` : ""}`}
         />
       </div>
 
@@ -94,10 +46,9 @@ export default async function OwnerStockPage({
           <input
             name="q"
             defaultValue={q}
-            placeholder="Search by name, SKU or slug…"
+            placeholder="Search products by name, SKU or slug…"
             className="w-full rounded-full border border-line bg-white/70 py-2.5 pr-4 pl-10 text-[0.84rem] focus:border-forest focus:outline-none"
           />
-          {categorySlug && <input type="hidden" name="category" value={categorySlug} />}
         </label>
         <button
           type="submit"
@@ -105,180 +56,89 @@ export default async function OwnerStockPage({
         >
           Search
         </button>
+        {term && (
+          <a
+            href="/owner/stock"
+            className="inline-flex items-center rounded-full border border-line bg-white/70 px-4 text-[0.8rem] font-medium text-muted hover:border-forest/30 hover:text-forest"
+          >
+            Clear
+          </a>
+        )}
       </form>
 
-      {data.categoryCounts.length > 0 && (
-        <div
-          className="mt-3 flex flex-wrap items-center gap-1.5"
-          role="group"
-          aria-label="Filter by collection"
-        >
-          <Link
-            prefetch={false}
-            href={chipHref("")}
-            aria-current={!activeCategory ? "true" : undefined}
-            className={cn(
-              "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.74rem] font-medium transition-colors",
-              !activeCategory
-                ? "border-forest bg-forest text-cream"
-                : "border-line bg-white/70 text-forest hover:border-forest/30",
-            )}
-          >
-            All
-            <span
-              className={cn(
-                "rounded-full px-1.5 text-[0.62rem]",
-                !activeCategory ? "bg-cream/20 text-cream" : "bg-shell text-muted",
-              )}
-            >
-              {data.totalProducts}
-            </span>
-          </Link>
-          {data.categoryCounts.map((cat) => {
-            const active = activeCategory?.slug === cat.slug;
-            return (
-              <Link
-                key={cat.slug}
-                prefetch={false}
-                href={chipHref(cat.slug)}
-                aria-current={active ? "true" : undefined}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[0.74rem] font-medium transition-colors",
-                  active
-                    ? "border-forest bg-forest text-cream"
-                    : "border-line bg-white/70 text-forest hover:border-forest/30",
-                )}
-              >
-                {cat.name}
-                <span
-                  className={cn(
-                    "rounded-full px-1.5 text-[0.62rem]",
-                    active ? "bg-cream/20 text-cream" : "bg-shell text-muted",
-                  )}
-                >
-                  {cat.count}
-                </span>
-              </Link>
-            );
-          })}
+      <div className="mt-5 rounded-2xl border border-line bg-white/70">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-4 py-3 sm:px-5">
+          <div>
+            <p className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
+              Browse collections &amp; products
+            </p>
+            <p className="mt-0.5 text-[0.72rem] text-muted">
+              Expand a collection to see its products and stock — click a product for the full
+              details popup.
+            </p>
+          </div>
+          <span className="rounded-full bg-shell px-2.5 py-1 text-[0.68rem] text-muted">
+            {data.groups.length} collections
+          </span>
         </div>
-      )}
 
-      {groups.length > 0 && (
-        <details className="group mt-4 rounded-2xl border border-line bg-white/70">
-          <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 marker:hidden sm:px-5">
-            <span>
-              <span className="text-[0.66rem] font-semibold tracking-[0.16em] text-muted uppercase">
-                Browse collections &amp; products
-              </span>
-              <span className="mt-0.5 block text-[0.72rem] text-muted">
-                Expand to see the stock and products inside each collection
-              </span>
-            </span>
-            <span className="text-[0.76rem] font-medium text-forest">
-              <span className="group-open:hidden">Expand ＋</span>
-              <span className="hidden group-open:inline">Collapse −</span>
-            </span>
-          </summary>
-          <div className="space-y-2 border-t border-line p-3 sm:p-4">
-            {groups.map((group) => {
-              const open = activeCategory?.slug === group.slug;
+        {data.groups.length === 0 ? (
+          <div className="px-6 py-14 text-center">
+            <p className="font-display text-xl text-forest">
+              {term ? "No products match that search" : "No products yet"}
+            </p>
+            <p className="mx-auto mt-2 max-w-sm text-[0.82rem] text-muted">
+              {term ? "Try a different name, SKU or slug." : "Products synced from the desktop app appear here."}
+            </p>
+          </div>
+        ) : (
+          <div className="divide-y divide-line">
+            {data.groups.map((group) => {
+              const items: StockProduct[] = group.products.map((product) => ({
+                slug: product.slug,
+                name: product.name,
+                sku: product.sku ?? "",
+                price: product.price,
+                costPrice: product.costPrice,
+                regularPrice: product.regularPrice,
+                stock: product.stock,
+                onSale: product.onSale,
+                inStock: product.inStock,
+                featured: product.featured,
+                published: product.published,
+                shortDescription: product.shortDescription,
+                description: product.description,
+                updatedAt: formatDate(product.updatedAt),
+                categories: product.categories,
+                images: product.images,
+              }));
               return (
                 <details
                   key={group.slug}
-                  open={open}
-                  className="group/col rounded-xl border border-line bg-cream/40"
+                  open={Boolean(term)}
+                  className="group/col"
                 >
-                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-3.5 py-2.5 marker:hidden">
-                    <span className="flex items-center gap-2 text-[0.82rem] font-medium text-forest">
-                      {group.name}
-                      <span className="rounded-full bg-shell px-2 py-0.5 text-[0.64rem] text-muted">
-                        {group.count}
+                  <summary className="flex cursor-pointer list-none items-center justify-between gap-3 px-4 py-3 transition-colors marker:hidden hover:bg-shell/30 sm:px-5">
+                    <span className="flex min-w-0 items-center gap-2 text-[0.86rem] font-medium text-forest">
+                      <span className="truncate">{group.name}</span>
+                      <span className="rounded-full border border-line bg-cream px-2 py-0.5 text-[0.64rem] font-normal text-muted">
+                        {group.count} {group.count === 1 ? "product" : "products"}
                       </span>
                     </span>
-                    <span className="flex items-center gap-2 text-[0.7rem] text-muted">
-                      <span className="hidden group-open/col:inline">{group.count} products</span>
-                      <span className="text-forest">
-                        <span className="group-open/col:hidden">Show ＋</span>
-                        <span className="hidden group-open/col:inline">Hide −</span>
-                      </span>
+                    <span className="shrink-0 text-[0.74rem] font-medium text-forest">
+                      <span className="group-open/col:hidden">Expand ＋</span>
+                      <span className="hidden group-open/col:inline">Collapse −</span>
                     </span>
                   </summary>
-                  <div className="border-t border-line px-3.5 py-3">
-                    {group.products.length === 0 ? (
-                      <p className="text-[0.76rem] text-muted">No products in this collection yet.</p>
-                    ) : (
-                      <>
-                        <ul className="grid gap-2 sm:grid-cols-2">
-                          {group.products.map((product) => (
-                            <li
-                              key={product.slug}
-                              className="flex items-center justify-between gap-2 rounded-xl border border-line bg-white/70 px-3 py-2"
-                            >
-                              <div className="min-w-0">
-                                <p className="truncate text-[0.78rem] font-medium text-ink">
-                                  {product.name}
-                                </p>
-                                <p className="truncate text-[0.64rem] text-muted">
-                                  {product.sku ? `${product.sku} · ` : ""}
-                                  {product.price === null ? "On request" : formatPrice(product.price)}
-                                  {!product.published ? " · Draft" : ""}
-                                </p>
-                              </div>
-                              <span
-                                className={cn(
-                                  "shrink-0 rounded-full border px-2 py-0.5 text-[0.62rem] font-medium whitespace-nowrap",
-                                  !product.inStock
-                                    ? "border-clay/30 bg-blush/40 text-clay"
-                                    : product.stock !== null && product.stock <= 5
-                                      ? "border-clay/25 bg-cream text-clay"
-                                      : "border-moss/30 bg-moss/10 text-pine",
-                                )}
-                              >
-                                {!product.inStock
-                                  ? "Out"
-                                  : product.stock === null
-                                    ? "Untracked"
-                                    : `${product.stock} left`}
-                              </span>
-                            </li>
-                          ))}
-                        </ul>
-                        <Link
-                          prefetch={false}
-                          href={chipHref(group.slug)}
-                          className="mt-2 inline-flex text-[0.72rem] font-medium text-forest hover:text-clay"
-                        >
-                          Open {group.name} in stock list →
-                        </Link>
-                      </>
-                    )}
+                  <div className="border-t border-line bg-cream/35 px-3 py-1 sm:px-4">
+                    <StockList items={items} />
                   </div>
                 </details>
               );
             })}
           </div>
-        </details>
-      )}
-
-      {data.items.length === 0 ? (
-        <div className="mt-5 rounded-2xl border border-dashed border-line bg-white/50 px-6 py-14 text-center">
-          <p className="font-display text-xl text-forest">No products found</p>
-          <p className="mx-auto mt-2 max-w-sm text-[0.82rem] text-muted">
-            Try a different search{activeCategory ? " or collection" : ""}.
-          </p>
-        </div>
-      ) : (
-        <StockList items={items} />
-      )}
-
-      <OwnerPager
-        page={data.page}
-        pages={Math.max(1, Math.ceil(data.total / data.pageSize))}
-        total={data.total}
-        pageSize={data.pageSize}
-        href={href}
-      />
+        )}
+      </div>
     </div>
   );
 }

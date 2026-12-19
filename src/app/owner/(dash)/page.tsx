@@ -9,18 +9,9 @@ import {
 } from "lucide-react";
 import { CustomRangePicker } from "@/components/owner/custom-range-picker";
 import { ExportMenu } from "@/components/owner/export-menu";
-import { OwnerCreditPanel } from "@/components/owner/owner-credit-panel";
-import { OwnerExpensesPanel } from "@/components/owner/owner-expenses-panel";
 import { ChannelPill, PaymentPill, StatCard, StatusPill } from "@/components/owner/ui";
-import { getExpenseCategories } from "@/lib/expense-categories";
 import { formatPrice, timeAgo } from "@/lib/owner-format";
-import {
-  getOwnerCredit,
-  getOwnerDashboard,
-  getOwnerExpenses,
-  parseRangeSelection,
-  RANGE_OPTIONS,
-} from "@/lib/owner-stats";
+import { getOwnerDashboard, parseRangeSelection, RANGE_OPTIONS } from "@/lib/owner-stats";
 
 export const dynamic = "force-dynamic";
 
@@ -37,12 +28,7 @@ export default async function OwnerDashboardPage({
 }) {
   const params = await searchParams;
   const selection = parseRangeSelection(params);
-  const [stats, expenseData, expenseCategories, creditData] = await Promise.all([
-    getOwnerDashboard(selection),
-    getOwnerExpenses({ selection, page: 1, pageSize: 30 }),
-    getExpenseCategories(),
-    getOwnerCredit({}),
-  ]);
+  const stats = await getOwnerDashboard(selection);
   const max = Math.max(...stats.series.map((day) => day.revenue), 1);
   const alerts = stats.outOfStock + stats.lowStockCount;
   const seriesTotal = stats.series.reduce((sum, day) => sum + day.revenue, 0);
@@ -123,13 +109,15 @@ export default async function OwnerDashboardPage({
           hint={`Gross ${formatPrice(stats.profit)} − expenses ${formatPrice(stats.expensesTotal)} (${stats.expenseCount} ${stats.expenseCount === 1 ? "entry" : "entries"})`}
           tone={stats.netProfit >= 0 ? "good" : "warn"}
           icon={<PiggyBank className="size-4 text-pine" />}
+          href="/owner/expenses"
         />
         <StatCard
           label="Credit outstanding"
           value={formatPrice(stats.creditOutstanding)}
-          hint={`${stats.creditAccountsCount} active credit ${stats.creditAccountsCount === 1 ? "account" : "accounts"} · payments below`}
+          hint={`${stats.creditAccountsCount} active credit ${stats.creditAccountsCount === 1 ? "account" : "accounts"} · manage on Credit page`}
           tone={stats.creditOutstanding > 0 ? "warn" : "default"}
           icon={<Wallet className="size-4 text-forest" />}
+          href="/owner/credit"
         />
         <StatCard
           label="Stock alerts"
@@ -371,15 +359,6 @@ export default async function OwnerDashboardPage({
             </ul>
           )}
         </div>
-      </div>
-
-      <div className="mt-4 grid gap-4 lg:grid-cols-2">
-        <OwnerCreditPanel accounts={creditData.accounts} totals={creditData.totals} />
-        <OwnerExpensesPanel
-          data={expenseData}
-          categories={expenseCategories}
-          selection={selection}
-        />
       </div>
     </div>
   );

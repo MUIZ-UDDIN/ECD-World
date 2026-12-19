@@ -7,6 +7,7 @@ import {
   ownerRemoveExpenseCategoryAction,
 } from "@/lib/owner-actions";
 import { formatDateTime, formatPrice } from "@/lib/owner-format";
+import { cn } from "@/lib/utils";
 import { Receipt, Trash2 } from "lucide-react";
 
 type ExpenseData = {
@@ -27,36 +28,43 @@ export function OwnerExpensesPanel({
   data,
   categories,
   selection,
+  standalone = false,
 }: {
   data: ExpenseData;
   categories: ExpenseCategoryRow[];
   selection: RangeSelection;
+  standalone?: boolean;
 }) {
   const categoryNames = categories.map((category) => category.name);
   return (
     <section
       id="expenses"
-      className="flex flex-col rounded-2xl border border-line bg-white/70 p-4 sm:p-5"
+      className={cn(
+        "flex flex-col",
+        !standalone && "rounded-2xl border border-line bg-white/70 p-4 sm:p-5",
+      )}
     >
-      <div className="flex flex-wrap items-start justify-between gap-2">
-        <div>
-          <p className="text-[0.62rem] font-semibold tracking-[0.16em] text-muted uppercase">
-            Money out · {selection.label}
-          </p>
-          <h2 className="mt-0.5 font-display text-xl leading-tight text-forest">Shop expenses</h2>
+      {!standalone && (
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <p className="text-[0.62rem] font-semibold tracking-[0.16em] text-muted uppercase">
+              Money out · {selection.label}
+            </p>
+            <h2 className="mt-0.5 font-display text-xl leading-tight text-forest">Shop expenses</h2>
+          </div>
+          <div className="text-right">
+            <p className="font-display text-xl leading-none text-forest">
+              {formatPrice(data.totalAmount)}
+            </p>
+            <p className="mt-1 text-[0.66rem] text-muted">
+              {data.total} {data.total === 1 ? "entry" : "entries"}
+            </p>
+          </div>
         </div>
-        <div className="text-right">
-          <p className="font-display text-xl leading-none text-forest">
-            {formatPrice(data.totalAmount)}
-          </p>
-          <p className="mt-1 text-[0.66rem] text-muted">
-            {data.total} {data.total === 1 ? "entry" : "entries"}
-          </p>
-        </div>
-      </div>
+      )}
 
       {data.byCategory.length > 0 && (
-        <div className="mt-3 flex flex-wrap gap-1.5">
+        <div className={cn("flex flex-wrap gap-1.5", !standalone && "mt-3")}>
           {data.byCategory.map((row) => (
             <span
               key={row.category}
@@ -162,7 +170,12 @@ export function OwnerExpensesPanel({
           No expenses in this period. Add one above, or record it from the desktop Expenses page.
         </p>
       ) : (
-        <ul className="mt-3 max-h-[28rem] space-y-2 overflow-y-auto pr-1">
+        <ul
+          className={cn(
+            "mt-3 space-y-2",
+            !standalone && "max-h-[28rem] overflow-y-auto pr-1",
+          )}
+        >
           {data.items.map((expense) => (
             <li
               key={expense.id}

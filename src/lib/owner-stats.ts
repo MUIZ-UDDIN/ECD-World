@@ -403,21 +403,34 @@ export async function getOwnerExpenses({
   selection,
   page = 1,
   pageSize = 25,
+  q = "",
 }: {
   selection: RangeSelection;
   page?: number;
   pageSize?: number;
+  q?: string;
 }) {
   const { since, until } = buildBuckets(selection);
-  const where: Prisma.ExpenseWhereInput =
-    since || until
-      ? {
-          createdAt: {
-            ...(since ? { gte: since } : {}),
-            ...(until ? { lt: until } : {}),
-          },
-        }
-      : {};
+  const filters: Prisma.ExpenseWhereInput[] = [];
+  if (since || until) {
+    filters.push({
+      createdAt: {
+        ...(since ? { gte: since } : {}),
+        ...(until ? { lt: until } : {}),
+      },
+    });
+  }
+  const term = q.trim();
+  if (term) {
+    filters.push({
+      OR: [
+        { description: { contains: term, mode: "insensitive" } },
+        { category: { contains: term, mode: "insensitive" } },
+        { worker: { contains: term, mode: "insensitive" } },
+      ],
+    });
+  }
+  const where: Prisma.ExpenseWhereInput = filters.length > 0 ? { AND: filters } : {};
   const requestedPage = Math.max(1, page);
   const [total, totalRow, byCategory, firstBatch] = await Promise.all([
     prisma.expense.count({ where }),
@@ -637,33 +650,59 @@ export async function getOwnerCredit({ q = "" }: { q?: string }) {
   };
 }
 
-/** Categories with their products for expandable "browse by collection" panels. */
-export async function getOwnerCategoryGroups() {
-  const categories = await prisma.category.findMany({
-    orderBy: [{ position: "asc" }, { name: "asc" }],
-    select: {
-      slug: true,
-      name: true,
-      products: {
-        orderBy: { name: "asc" },
-        select: {
-          slug: true,
-          name: true,
-          sku: true,
-          price: true,
-          stock: true,
-          inStock: true,
-          published: true,
-        },
+/** Categories with their full products for the combined expandable stock browser. */
+export async function getOwnerCategoryGroups({ q = "" }: { q?: string } = {}) {
+  const [categories, products] = await Promise.all([
+    prisma.category.findMany({
+      orderBy: [{ position: "asc" }, { name: "asc" }],
+      select: { slug: true, name: true },
+    }),
+    prisma.product.findMany({
+      orderBy: { name: "asc" },
+      select: {
+        slug: true,
+        name: true,
+        sku: true,
+        price: true,
+        costPrice: true,
+        regularPrice: true,
+        stock: true,
+        onSale: true,
+        inStock: true,
+        featured: true,
+        published: true,
+        shortDescription: true,
+        description: true,
+        updatedAt: true,
+        images: { orderBy: { position: "asc" }, select: { url: true, alt: true } },
+        categories: { select: { slug: true, name: true } },
       },
-    },
-  });
-  return categories.map((category) => ({
-    slug: category.slug,
-    name: category.name,
-    count: category.products.length,
-    products: category.products,
-  }));
+    }),
+  ]);
+  const term = q.trim().toLowerCase();
+  const matched = term
+    ? products.filter((product) =>
+        [product.name, product.sku ?? "", product.slug].join(" ").toLowerCase().includes(term),
+      )
+    : products;
+  const groups = categories
+    .map((category) => ({
+      slug: category.slug,
+      name: category.name,
+      products: matched.filter((product) =>
+        product.categories.some((item) => item.slug === category.slug),
+      ),
+    }))
+    .filter((group) => group.products.length > 0);
+  const uncategorised = matched.filter((product) => product.categories.length === 0);
+  if (uncategorised.length > 0) {
+    groups.push({ slug: "uncategorised", name: "Uncategorised", products: uncategorised });
+  }
+  return {
+    groups: groups.map((group) => ({ ...group, count: group.products.length })),
+    totalProducts: products.length,
+    matchedProducts: new Set(matched.map((product) => product.slug)).size,
+  };
 }
 
 export async function getOwnerOrders({
