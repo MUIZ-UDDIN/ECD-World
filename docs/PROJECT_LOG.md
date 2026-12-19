@@ -64,6 +64,14 @@ Newest first. One entry per working session.
 - **Desktop installer v2.5.0** built (`desktop/release/ECD World Manager Setup 2.5.0.exe`, 124.2 MB,
   SYNC_KEY embedded, asar contains new collection browser + PaymentMethodPicker); old 2.4.1 installer
   removed.
+- **Production verified live on `c8a9356` (`https://ecd-world.vercel.app`):** Credit summary boxes
+  above search (`Outstanding ₨ 350`, `Credit given ₨ 2,730`, `Received ₨ 2,380`; each label once,
+  box bottoms 262 < search top 327 < accounts list 389); payment method picker present
+  (`Cash`, `Card`, `Online transfer`, `Bank transfer`; 4 trash icons; old select gone); added
+  “V14 Prod Method” inline → selected + hidden value → trash-removed → fallback Cash, DB row created
+  then deleted; live credit search still no dropdown on empty focus and matches-only; console errors
+  none. Final DB `[52,5,1,1,1,6,2,4]`, payment methods the 4 defaults, real account `d j school nomal`
+  active & untouched, zero V14 methods/guards left.
 
 ---
 
