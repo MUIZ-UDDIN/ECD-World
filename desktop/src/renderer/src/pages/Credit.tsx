@@ -17,6 +17,7 @@ import {
   type CreditData,
   type CreditInvoice,
   type CreditInvoiceItem,
+  type CreditPayment,
   type LocalProduct,
 } from "../../../shared/types";
 import {
@@ -43,24 +44,33 @@ type CartLine = {
 
 type SlipItem = CreditInvoiceItem & {
   ref: string;
+  invoiceRef: string;
   amount: number;
   paid: number;
   due: number;
 };
 
 type SlipData = {
-  invoice: CreditInvoice;
+  mode: "invoice" | "all";
+  invoice: CreditInvoice | null;
+  invoices: CreditInvoice[];
   account: CreditAccount;
   items: SlipItem[];
   allCount: number;
-  invoicePaid: number;
-  invoiceDue: number;
+  includedSubtotal: number;
+  discount: number;
+  netTotal: number;
+  paidOnIncluded: number;
+  balanceOnSlip: number;
   accountBalance: number;
+  payments: CreditPayment[];
   includeUnpaid: boolean;
   includePaid: boolean;
 };
 
-type PrintTarget = { invoice: CreditInvoice; account: CreditAccount };
+type PrintTarget =
+  | { mode: "invoice"; invoice: CreditInvoice; account: CreditAccount }
+  | { mode: "all"; invoices: CreditInvoice[]; account: CreditAccount; payments: CreditPayment[] };
 
 const EMPTY_ACCOUNT = { name: "", contactName: "", phone: "", address: "", notes: "" };
 
@@ -78,29 +88,58 @@ function itemStatus(item: CreditInvoiceItem) {
   return (item.paidAmount ?? 0) > 0 ? "Partial" : "Unpaid";
 }
 
+function collectSlipItems(invoices: CreditInvoice[]): SlipItem[] {
+  return invoices.flatMap((invoice) =>
+    invoice.items.map((item, index) => {
+      const amount = item.unitPrice * item.quantity;
+      const paid = Math.min(amount, item.paidAmount ?? 0);
+      return {
+        ...item,
+        ref: itemRef(item) || `${invoice.reference}-${index}`,
+        invoiceRef: invoice.reference,
+        amount,
+        paid,
+        due: Math.max(0, amount - paid),
+      };
+    }),
+  );
+}
+
 function buildSlip(
-  invoice: CreditInvoice,
-  account: CreditAccount,
-  includeUnpaid: boolean,
-  includePaid: boolean,
+  target: PrintTarget,
+  options: {
+    includeUnpaid: boolean;
+    includePaid: boolean;
+    excludedRefs?: string[];
+    discount?: number;
+  },
 ): SlipData {
-  const items: SlipItem[] = invoice.items.map((item) => ({
-    ...item,
-    ref: itemRef(item),
-    amount: item.unitPrice * item.quantity,
-    paid: Math.min(item.unitPrice * item.quantity, item.paidAmount ?? 0),
-    due: itemDue(item),
-  }));
+  const invoices = target.mode === "all" ? target.invoices : [target.invoice];
+  const all = collectSlipItems(invoices);
+  const excluded = new Set(options.excludedRefs ?? []);
+  const items = all.filter(
+    (item) => (item.due > 0 ? options.includeUnpaid : options.includePaid) && !excluded.has(item.ref),
+  );
+  const includedSubtotal = items.reduce((sum, item) => sum + item.amount, 0);
+  const paidOnIncluded = items.reduce((sum, item) => sum + item.paid, 0);
+  const discount = Math.max(0, Math.min(includedSubtotal, options.discount ?? 0));
+  const netTotal = Math.max(0, includedSubtotal - discount);
   return {
-    invoice,
-    account,
-    items: items.filter((item) => (item.due > 0 ? includeUnpaid : includePaid)),
-    allCount: items.length,
-    invoicePaid: items.reduce((sum, item) => sum + item.paid, 0),
-    invoiceDue: items.reduce((sum, item) => sum + item.due, 0),
-    accountBalance: account.balance,
-    includeUnpaid,
-    includePaid,
+    mode: target.mode,
+    invoice: target.mode === "invoice" ? target.invoice : null,
+    invoices,
+    account: target.account,
+    items,
+    allCount: all.length,
+    includedSubtotal,
+    discount,
+    netTotal,
+    paidOnIncluded,
+    balanceOnSlip: Math.max(0, netTotal - paidOnIncluded),
+    accountBalance: target.account.balance,
+    payments: target.mode === "all" ? target.payments : [],
+    includeUnpaid: options.includeUnpaid,
+    includePaid: options.includePaid,
   };
 }
 
@@ -145,6 +184,8 @@ export default function Credit({
   const [printFor, setPrintFor] = useState<PrintTarget | null>(null);
   const [includeUnpaid, setIncludeUnpaid] = useState(true);
   const [includePaid, setIncludePaid] = useState(false);
+  const [excludedRefs, setExcludedRefs] = useState<string[]>([]);
+  const [discountInput, setDiscountInput] = useState("");
   const [slip, setSlip] = useState<SlipData | null>(null);
   const [printing, setPrinting] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -444,10 +485,8 @@ export default function Credit({
       await load();
       setSlip(
         buildSlip(
-          invoice,
-          { ...accountBefore, balance: accountBefore.balance + invoice.subtotal },
-          true,
-          false,
+          { mode: "invoice", invoice, account: { ...accountBefore, balance: accountBefore.balance + invoice.subtotal } },
+          { includeUnpaid: true, includePaid: false },
         ),
       );
       onToast(`Credit invoice ${invoice.reference} saved — stock reduced, syncing.`);
@@ -508,14 +547,50 @@ export default function Credit({
 
   const openPrintOptions = (invoice: CreditInvoice) => {
     if (!selectedAccount) return;
-    setPrintFor({ invoice, account: selectedAccount });
+    setPrintFor({ mode: "invoice", invoice, account: selectedAccount });
     setIncludeUnpaid(true);
     setIncludePaid(false);
+    setExcludedRefs([]);
+    setDiscountInput("");
   };
 
+  const openPrintAllOptions = () => {
+    if (!selectedAccount || accountInvoices.length === 0) return;
+    setPrintFor({
+      mode: "all",
+      invoices: accountInvoices,
+      account: selectedAccount,
+      payments: accountPayments,
+    });
+    setIncludeUnpaid(true);
+    setIncludePaid(true);
+    setExcludedRefs([]);
+    setDiscountInput("");
+  };
+
+  const toggleExcluded = (ref: string) => {
+    setExcludedRefs((current) =>
+      current.includes(ref) ? current.filter((item) => item !== ref) : [...current, ref],
+    );
+  };
+
+  const printTargetItems = useMemo<SlipItem[]>(() => {
+    if (!printFor) return [];
+    return collectSlipItems(printFor.mode === "all" ? printFor.invoices : [printFor.invoice]);
+  }, [printFor]);
+  const unpaidPrintItems = printTargetItems.filter((item) => item.due > 0);
+  const paidPrintItems = printTargetItems.filter((item) => item.due <= 0);
+  const previewCount = printTargetItems.filter(
+    (item) => (item.due > 0 ? includeUnpaid : includePaid) && !excludedRefs.includes(item.ref),
+  ).length;
+
   const previewSlip = () => {
-    if (!printFor) return;
-    setSlip(buildSlip(printFor.invoice, printFor.account, includeUnpaid, includePaid));
+    if (!printFor || previewCount === 0) return;
+    const discount = Math.min(
+      9_999_999,
+      Number.parseInt(discountInput.replace(/[^\d]/g, ""), 10) || 0,
+    );
+    setSlip(buildSlip(printFor, { includeUnpaid, includePaid, excludedRefs, discount }));
     setPrintFor(null);
   };
 
@@ -866,12 +941,20 @@ export default function Credit({
       </div>
 
       {selectedAccount && (
-        <div className="mt-5 space-y-4">
+        <div className="mt-5">
             <Card className="overflow-hidden">
-              <div className="border-b border-line px-5 py-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line px-5 py-3.5">
                 <h2 className="text-[0.7rem] font-semibold tracking-[0.14em] text-muted uppercase">
                   Credit invoices · {accountInvoices.length}
                 </h2>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={openPrintAllOptions}
+                  disabled={accountInvoices.length === 0}
+                >
+                  <Printer className="size-3.5" /> Print all slips
+                </Button>
               </div>
               {accountInvoices.length === 0 ? (
                 <p className="px-5 py-8 text-center text-[0.8rem] text-muted">
@@ -972,53 +1055,63 @@ export default function Credit({
                   })}
                 </ul>
               )}
-            </Card>
 
-            <Card className="overflow-hidden">
-              <div className="border-b border-line px-5 py-3.5">
-                <h2 className="text-[0.7rem] font-semibold tracking-[0.14em] text-muted uppercase">
-                  Payments received · {accountPayments.length}
-                </h2>
-              </div>
-              {accountPayments.length === 0 ? (
-                <p className="px-5 py-8 text-center text-[0.8rem] text-muted">
-                  No payments recorded for this account yet.
-                </p>
-              ) : (
-                <ul className="divide-y divide-line">
-                  {accountPayments.map((payment) => (
-                    <li
-                      key={payment.id}
-                      className="flex flex-wrap items-start justify-between gap-2 px-5 py-3"
-                    >
-                      <div>
-                        <p className="text-[0.8rem] font-medium text-ink">
-                          {payment.method}
-                          {payment.note ? ` · ${payment.note}` : ""}
-                          {payment.pending && (
-                            <span className="ml-1.5 rounded-full border border-clay/25 bg-cream px-2 py-0.5 text-[0.6rem] font-medium text-clay">
-                              Waiting to sync
-                            </span>
-                          )}
-                        </p>
-                        <p className="text-[0.68rem] text-muted">
-                          {formatDateTime(payment.createdAt)}
-                          {payment.worker ? ` · ${payment.worker}` : ""}
-                        </p>
-                        {payment.allocations.length > 0 && (
-                          <p className="mt-1 text-[0.7rem] text-muted">
-                            For:{" "}
-                            {payment.allocations
-                              .map((allocation) => `${allocation.itemName} (${formatPrice(allocation.amount)})`)
-                              .join(", ")}
+              <div className="border-t border-line bg-shell/20">
+                <div className="flex items-center justify-between gap-2 px-5 py-2.5">
+                  <p className="text-[0.66rem] font-semibold tracking-[0.14em] text-muted uppercase">
+                    Payments received · {accountPayments.length}
+                  </p>
+                  {accountPayments.length > 0 && (
+                    <p className="text-[0.72rem] font-medium text-pine">
+                      −{" "}
+                      {formatPrice(accountPayments.reduce((sum, payment) => sum + payment.amount, 0))}
+                    </p>
+                  )}
+                </div>
+                {accountPayments.length === 0 ? (
+                  <p className="px-5 pb-4 text-[0.74rem] text-muted">
+                    No payments recorded for this account yet.
+                  </p>
+                ) : (
+                  <ul className="divide-y divide-line/70">
+                    {accountPayments.map((payment) => (
+                      <li
+                        key={payment.id}
+                        className="flex flex-wrap items-start justify-between gap-2 px-5 py-2"
+                      >
+                        <div className="min-w-0">
+                          <p className="text-[0.76rem] font-medium text-ink">
+                            {payment.method}
+                            {payment.note ? (
+                              <span className="font-normal text-muted"> · {payment.note}</span>
+                            ) : null}
+                            {payment.pending && (
+                              <span className="ml-1.5 rounded-full border border-clay/25 bg-cream px-2 py-0.5 text-[0.58rem] font-medium text-clay">
+                                Waiting to sync
+                              </span>
+                            )}
                           </p>
-                        )}
-                      </div>
-                      <p className="font-medium text-pine">− {formatPrice(payment.amount)}</p>
-                    </li>
-                  ))}
-                </ul>
-              )}
+                          <p className="text-[0.65rem] text-muted">
+                            {formatDateTime(payment.createdAt)}
+                            {payment.worker ? ` · ${payment.worker}` : ""}
+                            {payment.allocations.length > 0
+                              ? ` · for ${payment.allocations
+                                  .map(
+                                    (allocation) =>
+                                      `${allocation.itemName} (${formatPrice(allocation.amount)})`,
+                                  )
+                                  .join(", ")}`
+                              : " · advance"}
+                          </p>
+                        </div>
+                        <p className="shrink-0 text-[0.76rem] font-medium text-pine">
+                          − {formatPrice(payment.amount)}
+                        </p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
             </Card>
         </div>
       )}
@@ -1278,14 +1371,16 @@ export default function Credit({
         </div>
       </Modal>
 
-      {/* Print options: choose paid / unpaid product lines before printing */}
+      {/* Print options: include paid / unpaid, remove products, add a discount */}
       <Modal
         open={Boolean(printFor)}
         onClose={() => setPrintFor(null)}
-        title="Print invoice slip"
+        title={printFor?.mode === "all" ? "Print all credit slips" : "Print invoice slip"}
         subtitle={
           printFor
-            ? `${printFor.invoice.reference} · ${printFor.account.name}`
+            ? printFor.mode === "all"
+              ? `${printFor.invoices.length} invoices · ${printFor.account.name}`
+              : `${printFor.invoice.reference} · ${printFor.account.name}`
             : undefined
         }
         footer={
@@ -1293,10 +1388,7 @@ export default function Credit({
             <Button variant="outline" onClick={() => setPrintFor(null)}>
               Cancel
             </Button>
-            <Button
-              onClick={previewSlip}
-              disabled={!includeUnpaid && !includePaid}
-            >
+            <Button onClick={previewSlip} disabled={previewCount === 0}>
               <Printer className="size-3.5" /> Open print preview
             </Button>
           </>
@@ -1305,9 +1397,9 @@ export default function Credit({
         {printFor && (
           <div className="space-y-3">
             <p className="text-[0.8rem] leading-relaxed text-muted">
-              Choose which products this slip should show. Tick only unpaid products to hand the
-              customer a list of what they still need to pay, or include paid products for a full
-              record.
+              Choose which products this {printFor.mode === "all" ? "statement" : "slip"} should
+              show. Untick products to leave them off, optionally add a discount, then open the
+              print preview.
             </p>
             <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-line bg-white/70 p-3.5">
               <input
@@ -1321,10 +1413,7 @@ export default function Credit({
                   Include unpaid / partial products (still to pay)
                 </span>
                 <span className="mt-0.5 block text-[0.7rem] text-muted">
-                  {printFor.invoice.items
-                    .filter((item) => itemDue(item) > 0)
-                    .map((item) => item.name)
-                    .join(", ") || "None outstanding"}
+                  {unpaidPrintItems.map((item) => item.name).join(", ") || "None outstanding"}
                 </span>
               </span>
             </label>
@@ -1340,16 +1429,73 @@ export default function Credit({
                   Include paid products
                 </span>
                 <span className="mt-0.5 block text-[0.7rem] text-muted">
-                  {printFor.invoice.items
-                    .filter((item) => itemDue(item) <= 0)
-                    .map((item) => item.name)
-                    .join(", ") || "None fully paid yet"}
+                  {paidPrintItems.map((item) => item.name).join(", ") || "None fully paid yet"}
                 </span>
               </span>
             </label>
-            {!includeUnpaid && !includePaid && (
+
+            <div className="rounded-xl border border-line bg-white/70 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[0.8rem] font-medium text-ink">Products on this slip</p>
+                <span className="text-[0.68rem] text-muted">
+                  {previewCount} of {printTargetItems.length} selected
+                </span>
+              </div>
+              <p className="mt-0.5 text-[0.68rem] text-muted">
+                Untick any product to remove it from the printed slip.
+              </p>
+              <ul className="mt-2 max-h-44 space-y-1.5 overflow-y-auto pr-1">
+                {printTargetItems.map((item) => {
+                  const groupAllowed = item.due > 0 ? includeUnpaid : includePaid;
+                  const included = groupAllowed && !excludedRefs.includes(item.ref);
+                  return (
+                    <li key={item.ref}>
+                      <label
+                        className={cn(
+                          "flex cursor-pointer items-start gap-2 text-[0.76rem]",
+                          !groupAllowed && "cursor-not-allowed opacity-50",
+                        )}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={included}
+                          disabled={!groupAllowed}
+                          onChange={() => toggleExcluded(item.ref)}
+                          className="mt-0.5 size-3.5 shrink-0 accent-[#1b3a2c]"
+                        />
+                        <span className="min-w-0 flex-1 leading-snug">
+                          <span className="font-medium text-ink">{item.name}</span>
+                          <span className="text-muted">
+                            {" "}
+                            · {item.invoiceRef} · {item.quantity} × {formatPrice(item.unitPrice)} ·{" "}
+                            {itemStatus(item)}
+                          </span>
+                        </span>
+                      </label>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+
+            <Field label="Discount on this slip (PKR)">
+              <Input
+                inputMode="numeric"
+                aria-label="Discount on this slip"
+                value={discountInput}
+                onChange={(event) =>
+                  setDiscountInput(event.target.value.replace(/[^\d]/g, "").slice(0, 7))
+                }
+                placeholder="0"
+              />
+            </Field>
+            <p className="-mt-2 text-[0.68rem] text-muted">
+              Discount only reduces the printed total — the account ledger is not changed.
+            </p>
+
+            {previewCount === 0 && (
               <p className="rounded-xl bg-blush/50 px-3.5 py-2.5 text-[0.78rem] text-clay">
-                Select at least one group of products to include on the slip.
+                Select at least one product to include on the slip.
               </p>
             )}
           </div>
@@ -1382,15 +1528,21 @@ export default function Credit({
                 </div>
                 <div className="text-right">
                   <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-neutral-500 uppercase">
-                    Credit invoice
+                    {slip.mode === "all" ? "Credit statement" : "Credit invoice"}
                   </p>
                   <p className="mt-1 text-[0.95rem] font-semibold text-neutral-900">
-                    {slip.invoice.reference}
+                    {slip.mode === "all"
+                      ? `${slip.invoices.length} invoices`
+                      : slip.invoice?.reference}
                   </p>
                   <p className="mt-1 text-[0.72rem] text-neutral-600">
-                    {formatDateTime(slip.invoice.createdAt)}
+                    {slip.mode === "all"
+                      ? `Printed ${formatDateTime(new Date().toISOString())}`
+                      : slip.invoice
+                        ? formatDateTime(slip.invoice.createdAt)
+                        : ""}
                   </p>
-                  {slip.invoice.pending && (
+                  {slip.mode === "invoice" && slip.invoice?.pending && (
                     <p className="mt-1 text-[0.66rem] font-medium text-amber-700">
                       Pending sync — official number assigned automatically
                     </p>
@@ -1416,7 +1568,19 @@ export default function Credit({
                   )}
                 </div>
                 <div className="text-right text-[0.76rem] text-neutral-600">
-                  <p>Recorded by: {slip.invoice.worker || "Shop"}</p>
+                  {slip.mode === "invoice" && (
+                    <p>Recorded by: {slip.invoice?.worker || "Shop"}</p>
+                  )}
+                  {slip.mode === "all" && (
+                    <p>
+                      Payments received: {slip.payments.length}
+                      {slip.payments.length > 0
+                        ? ` · ${formatPrice(
+                            slip.payments.reduce((sum, payment) => sum + payment.amount, 0),
+                          )}`
+                        : ""}
+                    </p>
+                  )}
                   <p>Payment: on account (credit)</p>
                   <p className="mt-0.5 text-[0.68rem] font-medium text-neutral-700">
                     Showing {slip.items.length} of {slip.allCount} products ·{" "}
@@ -1450,7 +1614,14 @@ export default function Credit({
                   ) : (
                     slip.items.map((item, index) => (
                       <tr key={item.id ?? `${item.ref}-${index}`} className="border-b border-neutral-200">
-                        <td className="py-2 pr-2">{item.name}</td>
+                        <td className="py-2 pr-2">
+                          {slip.mode === "all" && (
+                            <span className="block text-[0.62rem] font-medium tracking-wide text-neutral-500">
+                              {item.invoiceRef}
+                            </span>
+                          )}
+                          {item.name}
+                        </td>
                         <td className="py-2 text-center">{item.quantity}</td>
                         <td className="py-2 text-right">{formatPrice(item.unitPrice)}</td>
                         <td className="py-2 text-right">{formatPrice(item.amount)}</td>
@@ -1466,28 +1637,86 @@ export default function Credit({
                 </tbody>
               </table>
 
+              {slip.mode === "all" && slip.payments.length > 0 && (
+                <div className="mt-5">
+                  <p className="text-[0.64rem] font-semibold tracking-[0.14em] text-neutral-500 uppercase">
+                    Payments received
+                  </p>
+                  <table className="mt-2 w-full border-collapse text-left text-[0.76rem]">
+                    <thead>
+                      <tr className="border-b border-neutral-300 text-[0.6rem] tracking-[0.1em] text-neutral-500 uppercase">
+                        <th className="py-1.5 pr-2 font-semibold">Date</th>
+                        <th className="py-1.5 pr-2 font-semibold">Method</th>
+                        <th className="py-1.5 pr-2 font-semibold">Note / products</th>
+                        <th className="py-1.5 text-right font-semibold">Amount</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {slip.payments.map((payment) => (
+                        <tr key={payment.id} className="border-b border-neutral-200">
+                          <td className="py-1.5 pr-2 whitespace-nowrap">
+                            {formatDateTime(payment.createdAt)}
+                          </td>
+                          <td className="py-1.5 pr-2">{payment.method}</td>
+                          <td className="py-1.5 pr-2 text-neutral-600">
+                            {[
+                              payment.note,
+                              payment.allocations.length > 0
+                                ? payment.allocations.map((a) => a.itemName).join(", ")
+                                : "advance",
+                            ]
+                              .filter(Boolean)
+                              .join(" · ")}
+                          </td>
+                          <td className="py-1.5 text-right font-medium">
+                            {formatPrice(payment.amount)}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+
               <div className="mt-4 flex justify-end">
                 <div className="w-full max-w-xs space-y-1.5 text-[0.82rem]">
                   <div className="flex justify-between border-b border-neutral-200 pb-1.5">
-                    <span className="text-neutral-600">Invoice total</span>
-                    <span className="font-medium">{formatPrice(slip.invoice.subtotal)}</span>
+                    <span className="text-neutral-600">
+                      {slip.mode === "all" ? "Credit total (printed items)" : "Invoice total (printed items)"}
+                    </span>
+                    <span className="font-medium">{formatPrice(slip.includedSubtotal)}</span>
+                  </div>
+                  {slip.discount > 0 && (
+                    <div className="flex justify-between border-b border-neutral-200 pb-1.5">
+                      <span className="text-neutral-600">Discount</span>
+                      <span>− {formatPrice(slip.discount)}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between border-b border-neutral-200 pb-1.5">
+                    <span className="text-neutral-600">Total after discount</span>
+                    <span className="font-medium">{formatPrice(slip.netTotal)}</span>
                   </div>
                   <div className="flex justify-between border-b border-neutral-200 pb-1.5">
                     <span className="text-neutral-600">Paid to date</span>
-                    <span>{formatPrice(slip.invoicePaid)}</span>
+                    <span>{formatPrice(slip.paidOnIncluded)}</span>
                   </div>
                   <div className="flex justify-between pt-0.5 text-[1rem] font-semibold text-forest">
-                    <span>Still to pay on this invoice</span>
-                    <span>{formatPrice(slip.invoiceDue)}</span>
+                    <span>
+                      {slip.mode === "all" ? "Balance due on this statement" : "Still to pay on this invoice"}
+                    </span>
+                    <span>{formatPrice(slip.balanceOnSlip)}</span>
                   </div>
                   <div className="flex justify-between border-t border-neutral-200 pt-1.5 text-[0.74rem] text-neutral-600">
-                    <span>Account balance (all invoices)</span>
-                    <span>{formatPrice(Math.abs(slip.accountBalance))}{slip.accountBalance < 0 ? " advance" : ""}</span>
+                    <span>Account balance (ledger)</span>
+                    <span>
+                      {formatPrice(Math.abs(slip.accountBalance))}
+                      {slip.accountBalance < 0 ? " advance" : ""}
+                    </span>
                   </div>
                 </div>
               </div>
 
-              {slip.invoice.notes && (
+              {slip.mode === "invoice" && slip.invoice?.notes && (
                 <p className="mt-3 text-[0.74rem] text-neutral-600">Note: {slip.invoice.notes}</p>
               )}
 
@@ -1496,8 +1725,9 @@ export default function Credit({
                 <div className="border-t border-neutral-400 pt-1.5">For ECD World</div>
               </div>
               <p className="mt-4 text-center text-[0.66rem] text-neutral-500">
-                Goods remain the property of ECD World until paid in full. Thank you for your
-                business.
+                {slip.mode === "all"
+                  ? "This statement lists the credit invoices and payments recorded on this account. Goods remain the property of ECD World until paid in full."
+                  : "Goods remain the property of ECD World until paid in full. Thank you for your business."}
               </p>
             </div>
           </div>

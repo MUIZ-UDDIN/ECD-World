@@ -775,20 +775,14 @@ export function removeExpenseCategoryLocal(rawName: string): CreditActionResult<
     | { name: string }
     | undefined;
   if (!row) return { ok: false, error: "Category not found." };
-  const pendingAdd = db
-    .prepare("select action from pending_expense_categories where name = ? and action = 'add'")
-    .get(row.name);
   db.exec("BEGIN");
   try {
     db.prepare("delete from expense_categories where name = ?").run(row.name);
-    if (pendingAdd) {
-      db.prepare("delete from pending_expense_categories where name = ?").run(row.name);
-    } else {
-      db.prepare(
-        `insert into pending_expense_categories (name, action, created_at) values (?, 'remove', ?)
-         on conflict(name) do update set action = 'remove', created_at = excluded.created_at`,
-      ).run(row.name, new Date().toISOString());
-    }
+    // Always queue a remove: the add may already be in flight to the server.
+    db.prepare(
+      `insert into pending_expense_categories (name, action, created_at) values (?, 'remove', ?)
+       on conflict(name) do update set action = 'remove', created_at = excluded.created_at`,
+    ).run(row.name, new Date().toISOString());
     db.exec("COMMIT");
   } catch {
     db.exec("ROLLBACK");

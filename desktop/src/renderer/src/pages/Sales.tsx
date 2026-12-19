@@ -3,9 +3,11 @@ import {
   CheckCircle2,
   Minus,
   Plus,
+  Printer,
   ShoppingBag,
   Trash2,
   WifiOff,
+  X,
 } from "lucide-react";
 import type {
   Category,
@@ -39,6 +41,51 @@ function isToday(iso: string) {
   return date.toDateString() === new Date().toDateString();
 }
 
+type PrintSale = {
+  reference: string;
+  createdAt: string;
+  customerName: string;
+  phone: string;
+  paymentMethod: string;
+  items: { name: string; quantity: number; unitPrice: number }[];
+  subtotal: number;
+  pending: boolean;
+};
+
+function printSaleFromOrder(order: Order): PrintSale {
+  return {
+    reference: order.reference,
+    createdAt: order.createdAt,
+    customerName: order.customerName || "Walk-in",
+    phone: order.phone || "",
+    paymentMethod: order.paymentMethod || "",
+    items: order.items.map((item) => ({
+      name: item.name,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice ?? 0,
+    })),
+    subtotal: order.subtotal,
+    pending: false,
+  };
+}
+
+function printSaleFromPending(sale: PendingSale): PrintSale {
+  return {
+    reference: `OFFLINE-${sale.clientId.slice(0, 6).toUpperCase()}`,
+    createdAt: sale.createdAt,
+    customerName: sale.customerName || "Walk-in",
+    phone: sale.phone || "",
+    paymentMethod: sale.paymentMethod || "",
+    items: sale.items.map((item) => ({
+      name: item.name,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+    })),
+    subtotal: sale.subtotal,
+    pending: true,
+  };
+}
+
 export default function Sales({
   refreshKey,
   onToast,
@@ -65,6 +112,28 @@ export default function Sales({
     order?: Order;
     sale?: PendingSale;
   } | null>(null);
+  const [printSale, setPrintSale] = useState<PrintSale | null>(null);
+  const [printingSale, setPrintingSale] = useState(false);
+
+  useEffect(() => {
+    if (!printSale) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setPrintSale(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [printSale]);
+
+  const printSaleSlip = async () => {
+    setPrintingSale(true);
+    try {
+      await window.ecd.printPage();
+    } catch {
+      onToast("Could not open the print dialog.");
+    } finally {
+      setPrintingSale(false);
+    }
+  };
 
   const load = useCallback(async () => {
     const [productPage, shopOrders, categoryList] = await Promise.all([
@@ -313,9 +382,21 @@ export default function Sales({
                 )}
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={() => setReceipt(null)}>
-              New sale
-            </Button>
+            <div className="flex flex-wrap items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  if (receipt.order) setPrintSale(printSaleFromOrder(receipt.order));
+                  else if (receipt.sale) setPrintSale(printSaleFromPending(receipt.sale));
+                }}
+              >
+                <Printer className="size-3.5" /> Print invoice
+              </Button>
+              <Button variant="outline" size="sm" onClick={() => setReceipt(null)}>
+                New sale
+              </Button>
+            </div>
           </div>
         </Card>
       )}
@@ -653,6 +734,15 @@ export default function Sales({
                   <span className="rounded-full border border-line bg-white px-2.5 py-0.5 text-[0.64rem] font-medium text-muted">
                     {order.paymentMethod}
                   </span>
+                  <button
+                    type="button"
+                    onClick={() => setPrintSale(printSaleFromOrder(order))}
+                    aria-label={`Print slip for ${order.reference}`}
+                    title="Print slip"
+                    className="inline-flex shrink-0 items-center gap-1 rounded-full border border-line bg-white/70 px-2.5 py-1 text-[0.66rem] font-medium text-forest transition-colors hover:border-forest/30 hover:bg-white"
+                  >
+                    <Printer className="size-3.5" aria-hidden /> Print slip
+                  </button>
                   <span className="w-20 text-right text-[0.82rem] font-medium text-forest">
                     {formatPrice(order.subtotal)}
                   </span>
@@ -662,6 +752,120 @@ export default function Sales({
           )}
         </div>
       </Card>
+
+      {printSale && (
+        <div className="fixed inset-0 z-[80] flex items-start justify-center overflow-y-auto bg-forest/45 p-4 backdrop-blur-sm sm:p-8">
+          <div className="w-full max-w-2xl">
+            <div className="mb-2 flex items-center justify-end gap-2 print:hidden">
+              <Button variant="outline" size="sm" onClick={() => setPrintSale(null)}>
+                <X className="size-3.5" /> Close
+              </Button>
+              <Button size="sm" onClick={() => void printSaleSlip()} disabled={printingSale}>
+                {printingSale ? <Spinner /> : <Printer className="size-3.5" />}
+                Print receipt
+              </Button>
+            </div>
+            <div className="print-slip rounded-2xl border border-line bg-white p-6 text-ink shadow-2xl sm:p-8">
+              <div className="flex items-start justify-between gap-4 border-b border-neutral-300 pb-4">
+                <div>
+                  <p className="font-display text-2xl font-semibold text-forest">ECD World</p>
+                  <p className="mt-0.5 text-[0.72rem] text-neutral-600">
+                    Montessori materials · Jutial, Gilgit, Gilgit-Baltistan
+                  </p>
+                  <p className="text-[0.72rem] text-neutral-600">
+                    +92 342 5061404 · shams.hunzai49@gmail.com
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-[0.64rem] font-semibold tracking-[0.18em] text-neutral-500 uppercase">
+                    Shop sale invoice
+                  </p>
+                  <p className="mt-1 text-[0.95rem] font-semibold text-neutral-900">
+                    {printSale.reference}
+                  </p>
+                  <p className="mt-1 text-[0.72rem] text-neutral-600">
+                    {formatDateTime(printSale.createdAt)}
+                  </p>
+                  {printSale.pending && (
+                    <p className="mt-1 text-[0.66rem] font-medium text-amber-700">
+                      Saved offline — official number assigned after sync
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              <div className="mt-4 flex flex-wrap items-start justify-between gap-4">
+                <div>
+                  <p className="text-[0.62rem] font-semibold tracking-[0.14em] text-neutral-500 uppercase">
+                    Customer
+                  </p>
+                  <p className="mt-1 text-[0.95rem] font-semibold text-neutral-900">
+                    {printSale.customerName}
+                  </p>
+                  {printSale.phone && (
+                    <p className="text-[0.76rem] text-neutral-600">{printSale.phone}</p>
+                  )}
+                </div>
+                <div className="text-right text-[0.76rem] text-neutral-600">
+                  <p>Payment method: {printSale.paymentMethod}</p>
+                  <p>Sale type: shop / counter</p>
+                </div>
+              </div>
+
+              <table className="mt-5 w-full border-collapse text-left text-[0.8rem]">
+                <thead>
+                  <tr className="border-b-2 border-neutral-800 text-[0.64rem] tracking-[0.1em] text-neutral-600 uppercase">
+                    <th className="py-2 pr-2 font-semibold">Item</th>
+                    <th className="w-12 py-2 text-center font-semibold">Qty</th>
+                    <th className="w-24 py-2 text-right font-semibold">Rate</th>
+                    <th className="w-24 py-2 text-right font-semibold">Amount</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {printSale.items.map((item, index) => (
+                    <tr key={`${item.name}-${index}`} className="border-b border-neutral-200">
+                      <td className="py-2 pr-2">{item.name}</td>
+                      <td className="py-2 text-center">{item.quantity}</td>
+                      <td className="py-2 text-right">{formatPrice(item.unitPrice)}</td>
+                      <td className="py-2 text-right">
+                        {formatPrice(item.unitPrice * item.quantity)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+
+              <div className="mt-4 flex justify-end">
+                <div className="w-full max-w-xs space-y-1.5 text-[0.82rem]">
+                  <div className="flex justify-between border-b border-neutral-200 pb-1.5">
+                    <span className="text-neutral-600">Items subtotal</span>
+                    <span>
+                      {formatPrice(
+                        printSale.items.reduce(
+                          (sum, item) => sum + item.unitPrice * item.quantity,
+                          0,
+                        ),
+                      )}
+                    </span>
+                  </div>
+                  <div className="flex justify-between pt-0.5 text-[1rem] font-semibold text-forest">
+                    <span>Total</span>
+                    <span>{formatPrice(printSale.subtotal)}</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="mt-8 grid grid-cols-2 gap-8 text-[0.72rem] text-neutral-600">
+                <div className="border-t border-neutral-400 pt-1.5">Customer signature</div>
+                <div className="border-t border-neutral-400 pt-1.5">For ECD World</div>
+              </div>
+              <p className="mt-4 text-center text-[0.66rem] text-neutral-500">
+                Thank you for shopping with ECD World.
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

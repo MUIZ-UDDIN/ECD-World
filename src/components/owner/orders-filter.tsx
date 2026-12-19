@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDropdownPlacement } from "@/components/owner/use-dropdown-placement";
 import { STATUS_LABELS } from "@/lib/owner-format";
 
 const STATUSES = ["all", "new", "confirmed", "packed", "shipped", "delivered", "cancelled"];
@@ -19,7 +20,7 @@ export function OrdersFilter({
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDivElement>(null);
+  const { rootRef: ref, panelRef, placement, maxHeight } = useDropdownPlacement<HTMLUListElement>(open);
 
   useEffect(() => {
     if (!open) return;
@@ -72,9 +73,14 @@ export function OrdersFilter({
 
       {open && (
         <ul
+          ref={panelRef}
           role="listbox"
           aria-label="Filter orders by status"
-          className="absolute right-0 left-0 z-30 mt-2 overflow-hidden rounded-2xl border border-line bg-white/95 p-1.5 shadow-[0_18px_45px_-16px_rgba(27,58,44,0.45)] backdrop-blur-xl"
+          style={maxHeight ? { maxHeight } : undefined}
+          className={cn(
+            "absolute right-0 left-0 z-30 overflow-y-auto rounded-2xl border border-line bg-white/95 p-1.5 shadow-[0_18px_45px_-16px_rgba(27,58,44,0.45)] backdrop-blur-xl",
+            placement === "up" ? "bottom-full mb-2" : "top-full mt-2",
+          )}
         >
           {STATUSES.map((status) => {
             const selected = status === active;

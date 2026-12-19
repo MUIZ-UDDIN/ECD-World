@@ -46,7 +46,7 @@ Generate a key: `node -e "console.log(require('crypto').randomBytes(24).toString
 
 ## Desktop app — ECD World Manager (Staff + Owner modes)
 
-Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.5.0.exe` (Windows x64)
+Location: `desktop/` · Installer: `desktop/release/ECD World Manager Setup 2.6.0.exe` (Windows x64)
 
 The login screen has two tabs: **Product manager** (staff account) and **Owner** (owner email/password).
 Staff get shop operations; the Owner tab opens a focused **Pricing & profit** workspace where the
@@ -58,10 +58,10 @@ the online dashboard at `/owner`.
 
 | Screen | What it does |
 | --- | --- |
-| **Record sale** | Counter (POS) entry: **Browse collections & products** — expandable collections (same grouped layout as dashboard Stock) listing in-stock products with stock badges; tap a product to add it to the sale. **Live search** (matching-only dropdown, auto-expands matching collections), set quantity and unit price (products with price on request get a price at the counter), choose Cash / Card / Online transfer, optional walk-in customer/phone, complete sale → **stock is reduced immediately**. The **Choose products** and **This sale** cards share the same fixed responsive height with internal scrolling; **Recent shop sales** has a fixed header with a scrollable list. Receipt shows the ECD reference, today's totals by payment method. Sales sync as `channel: "shop"` orders and appear on the owner dashboard. |
+| **Record sale** | Counter (POS) entry: **Browse collections & products** — expandable collections (same grouped layout as dashboard Stock) listing in-stock products with stock badges; tap a product to add it to the sale. **Live search** (matching-only dropdown, auto-expands matching collections), set quantity and unit price (products with price on request get a price at the counter), choose Cash / Card / Online transfer, optional walk-in customer/phone, complete sale → **stock is reduced immediately**. The **Choose products** and **This sale** cards share the same fixed responsive height with internal scrolling; **Recent shop sales** has a fixed header with a scrollable list. Receipt shows the ECD reference, items and payment method with a **Print invoice** button; if printing was missed, every **Recent shop sales** row has its own **Print slip** button — both open a print preview (`.print-slip` receipt with shop header, reference, customer, items, rate/amount totals) and a **Print receipt** action. Today's totals by payment method. Sales sync as `channel: "shop"` orders and appear on the owner dashboard. |
 | **Orders** | Local cache of website orders + shop sales, live-refreshed. Channel filters (All / Website / Shop), status filter, item checklist to prepare, status dropdown (new → confirmed → packed → shipped → delivered / cancelled) which syncs back to the website and logs worker activity. |
-| **Credit** | Udhaar / accounts receivable for companies, schools and regular customers. **Layout:** active accounts column stretches to the bottom of the account header + **Record payment received** card; **Credit invoices** and **Payments received** sit below at full width. Create an account, create a **credit invoice** from products at agreed rates (goods out, stock reduced immediately, no payment received), and **print slips** with options to include **only unpaid products (still to repay)**, **paid products**, or both — each printed line shows its Status (Paid / Partial / Unpaid) and Due. **Payment method is a searchable dropdown** (Cash / Card / Online transfer / Bank transfer by default) with a **trash icon** on each method and an **Add “… ” as new method** option when the typed name doesn’t match — changes sync with the dashboard; past payments keep their label. **Payments can settle specific product lines** (tick one or more products, or leave unticked for oldest-first); extra money settles other unpaid lines oldest-first and only true overpayment becomes advance. Partial/paid states show on every product line and payment history shows which products each payment covered. **Remove account** hides ended contracts from active lists (invoices/payment history stay saved and can be restored by the owner). Works offline with idempotent queues (`ECD-CR-YYYY-NNNN`). |
-| **Expenses** | Record shop money-out with **manageable categories** (add your own / remove unused ones — past expenses keep their labels), **search bar**, category filter chips with counts, Tea & food, Transport, Bills & rent, Packaging & supplies, Owner withdrawal, Other; today / month totals and pending-sync count. |
+| **Credit** | Udhaar / accounts receivable for companies, schools and regular customers. **Layout:** active accounts column stretches to the bottom of the account header + **Record payment received** card; below it one combined full-width card holds **Credit invoices** and compact **Payments received** details (method, note, allocated product names, date, amount) in the same div. Create an account, create a **credit invoice** from products at agreed rates (goods out, stock reduced immediately, no payment received), and **print slips** with options to include **only unpaid products (still to repay)**, **paid products**, or both — each printed line shows its Status (Paid / Partial / Unpaid) and Due. The print options modal also lets you **untick individual products to leave them off the slip** and enter a **Discount on this slip** box (printed totals show discount, total after discount and adjusted balance; the ledger is not modified). **Print all slips** opens the same options for every invoice of the account together and produces a **Credit statement** (all invoice items grouped with invoice refs, payments received table, totals/discount). **Payment method is a searchable dropdown** (Cash / Card / Online transfer / Bank transfer by default) with a **trash icon** on each method and an **Add “… ” as new method** option when the typed name doesn’t match — changes sync with the dashboard; past payments keep their label. **Payments can settle specific product lines** (tick one or more products, or leave unticked for oldest-first); extra money settles other unpaid lines oldest-first and only true overpayment becomes advance. Partial/paid states show on every product line and payment history shows which products each payment covered. **Remove account** hides ended contracts from active lists (invoices/payment history stay saved and can be restored by the owner). Works offline with idempotent queues (`ECD-CR-YYYY-NNNN`). |
+| **Expenses** | One full-width **Add expense** card on top (no separate categories card): category is a **searchable dropdown** with a **trash icon** on every category to remove it, entry counts, and an inline **Add “… ” as new category** option when the typed name doesn’t match (past expenses keep their labels; changes sync). Amount, description and Save expense sit in one responsive row; the **Expenses** list (live search, category filter chips with counts, Tea & food, Transport, Bills & rent, Packaging & supplies, Owner withdrawal, Other) is the second row full width; today / month totals and pending-sync count. |
 | **Products** | **Combined “Browse collections & products” browser** (same pattern as dashboard Stock, no separate table or filter chips): every collection expands to show its real product rows (image, name, SKU/slug, price, stock badge, published/draft, waiting-to-sync dot) with an inline **stock switch** and **Edit** button; a collection with no products is hidden and an Uncategorised group appears when needed. **Live search** (matching-only dropdown, collection names + products + SKUs) filters the browser and auto-expands matching collections. Add/edit/delete via the product modal. **Multiple photos**: PC upload picker accepts several images at once, progress, WebP, reorder/cover/remove. **Auto-SKU** from the product name (e.g. `ECD-VTP-001`), editable. **Collections:** searchable, scrollable list with counts; add your own collection inline; syncs to the website. Cost prices are never shown. |
 | **Pricing & profit (Owner tab)** | Owner-only table of every product with **Bought at (cost)** and **Sells at (price)** inputs, live **Profit / unit** and **Margin %**, stock, plus summary cards: stock value at cost, potential profit on stock, average margin. Saving pushes price + cost to the website. Cost prices are never sent to staff devices and staff cost changes are ignored server-side. |
 | **Sidebar** | Staff: Record sale / Orders / Credit / Expenses / Products. Owner: Pricing & profit. Sync status, **Sync now**, **Sign out**. |
@@ -202,7 +202,12 @@ The owner can check the shop from any phone or browser — no install needed:
   The storefront `/shop` filters panel has the same matching-only product suggestion dropdown, and the
   header search dialog already filters live with only matches once you type. Desktop applies the same
   live matcher to Credit accounts, credit-invoice product picker, Expenses, Products, collection
-  picker, Record sale (collection browser search) and Owner Pricing (v2.5.0).
+  picker, Record sale (collection browser search) and Owner Pricing (v2.6.0). **Smart dropdown
+  placement:** custom dropdown panels (live search suggestions, Credit payment method picker,
+  Expense category picker, order/activity filter menus) measure available space against the fixed
+  bottom Owner navigation on open/scroll/resize — they open downward when there is room, otherwise
+  flip upward (`bottom-full`), and cap their height to the visible space with internal scrolling so
+  options are never hidden behind the floating navbar (works on mobile and desktop widths).
 - **Activity:** audit trail with filters (pills desktop, brand dropdown mobile): All activity / Orders
   / Payments / Top products / Worker activity / Low stock, plus an optional **member filter** from
   Team's "View activity" (`?member=<staffId>`, preserved across category filters, pagination and CSV
@@ -269,7 +274,7 @@ cd desktop
 npm install
 # optional: embed the default sync key so the client doesn't have to paste it
 # PowerShell: $env:SYNC_KEY="..."; npm run dist
-npm run dist        # → release/ECD World Manager Setup <version>.exe (currently 2.5.0)
+npm run dist        # → release/ECD World Manager Setup <version>.exe (currently 2.6.0)
 npm run dev         # dev mode with hot reload
 ```
 
@@ -308,7 +313,7 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
 - **Static key alone is useless:** `/api/sync` (GET/POST), `/api/sync/ping`, `/api/sync/upload` all
   require a valid `X-Staff-Token` JWT (active staff session or owner-desktop session) in addition to
   `SYNC_KEY`; identity is derived from the token, spoofed `worker`/`staffId` ignored, and desktop order
-  updates cannot touch payment methods. Desktop v2.5.0 sends the token from Electron main memory only,
+  updates cannot touch payment methods. Desktop v2.6.0 sends the token from Electron main memory only,
   never the renderer or storage; launch sync happens only after login.
 - **Owner vs staff pricing boundary:** `/api/owner/desktop-login` issues a separate `owner-desktop`
   JWT (audience `owner-desktop-session`, its own derived secret, 12h, only after owner password +
@@ -356,7 +361,7 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
   `will-navigate` allowlist (external links open in system browser), all permission requests denied;
   preload exposes no token, localStorage/sessionStorage empty (the only same-origin storage is the
   storefront cart/wishlist).
-- **Verified live (v2.5.0):** static-key-only sync GET/POST/ping/upload → 401; forged staff token → 401;
+- **Verified live (v2.6.0):** static-key-only sync GET/POST/ping/upload → 401; forged staff token → 401;
   snapshot contains no owner keys; spoofed worker/staffId ignored & payment unchanged; staff snapshot
   `costPrice: null`, staff cost tamper ignored while owner-desktop pricing updates cost/price; auto-SKU;
   two uploaded photos stored WebP; custom collection + expense category add/remove (expense validation
@@ -384,15 +389,24 @@ Owner-session (cookie) endpoint: `GET /api/owner/revision` → `{ revision }`, u
   Credit stretches Active accounts to the bottom of the account header + Record payment card with
   Credit invoices and Payments received full width below; desktop Products uses the combined “Browse
   collections & products” browser (expandable collections with stock switch + edit, live search
-  auto-expand, no separate table/chips); website /shop expandable collection browser; mojibake fixed,
-  create second owner → pause → remove tested, self pause/remove disabled; OwnerUser migration login
-  works; CSV exports; SVG upload 415; XSS probe safe; cookie flags HttpOnly/Secure/Lax; headers;
-  limiters; desktop v2.5.0 live search dropdowns on every desktop search box + staff and owner modes.
+  auto-expand, no separate table/chips); desktop Expenses has one full-width Add expense card with a
+  searchable/removable/addable category dropdown (old categories card removed) and the Expenses list
+  as the second full-width row; desktop Credit combines Credit invoices and Payments received in one
+  card, offers Print all slips (statement with invoice refs, payment details, totals), per-product
+  print checkboxes and a printed-slip discount box; desktop Record sale shows a Print invoice button
+  on the receipt and a Print slip button on every Recent shop sales row with print previews; dashboard
+  dropdown panels (payment method picker, expense category picker, live search suggestions, order/
+  activity filters) automatically open upward above the fixed bottom nav when space below is short,
+  with height capped to visible space and touch/click-verified options (mobile 390×720 + desktop
+  near-nav tests); website /shop expandable collection browser; mojibake fixed, create second owner →
+  pause → remove tested, self pause/remove disabled; OwnerUser migration login works; CSV exports;
+  SVG upload 415; XSS probe safe; cookie flags HttpOnly/Secure/Lax; headers; limiters; desktop
+  v2.6.0 live search dropdowns on every desktop search box + staff and owner modes.
 - **Dependency audit:** desktop `npm audit --omit=dev` → 0 vulnerabilities; website runtime packages
   clean. `npm audit` reports 4 high advisories in Prisma CLI/config build tooling (`deepmerge-ts`,
   `effect`) — not reachable from runtime routes or untrusted input; fixing requires the Prisma 7 major
   upgrade (tracked). CSP keeps `'unsafe-inline'` for scripts/styles required by Next.js inline
-  bootstrap/styles. **Install desktop v2.5.0.**
+  bootstrap/styles. **Install desktop v2.6.0.**
 
 ## Ordering rules
 

@@ -4,6 +4,65 @@ Newest first. One entry per working session.
 
 ---
 
+## 2026-12-19 — Smart dropdown flip above floating nav, desktop Expense category dropdown, combined Credit card + Print all slips/discount, desktop sale printing (v2.6.0)
+
+- **Dashboard smart dropdown placement:** new `src/components/owner/use-dropdown-placement.ts` hook
+  (`rootRef`, `panelRef`, `placement: "down" | "up"`, `maxHeight`) measures trigger/panel against the
+  fixed bottom `nav[aria-label="Owner"]` (reserves 8px gap; top boundary 8px), prefers **down** when
+  the natural panel height fits, otherwise flips **up** (`bottom-full mb-1.5/2`) or uses the larger
+  side, clamps panel `maxHeight` to available space with `overflow-y-auto`, and recalculates on
+  resize/scroll while open (ignores inner panel scroll). Wired into `OwnerLiveSearch`,
+  `CreditMethodPicker`, `ExpenseCategoryPicker`, `ActivityFilter`, `OrdersFilter`,
+  `OrdersChannelFilter` (generic `useDropdownPlacement<HTMLUListElement>` for the filter lists).
+  Local checks: mobile 390×720 near bottom nav — payment picker opened `bottom-full` at top 376 /
+  bottom 554 vs navTop 654, expense picker top 215 / bottom 453 vs navTop 654, last option hit-test
+  passes; desktop tall viewport opens down, short viewport opens up; live search caps height
+  (`maxHeight 311px`) and fits above nav; option click works.
+- **Desktop Expenses redesign:** new `ExpenseCategoryPicker` component (searchable trigger + dropdown
+  with per-category trash icon, entry counts, inline `Add “…” as new category` when typed name has no
+  exact match; 2–40 chars; errors from IPC). Removed the separate `Expense categories` card, old
+  `<Select>`, `New category name…` input and add/remove handlers from `Expenses.tsx`; `Add expense`
+  is now one full-width card (Category picker, Amount, What was it for?, Save expense in a
+  `md:grid-cols-[14rem_9rem_1fr_auto]` row) and the Expenses list (live search, filter chips,
+  scrollable list) is the second full-width row. `removeExpenseCategoryLocal` now always queues a
+  remove op (same in-flight add/remove race fix as credit methods). Local Electron test: Add card
+  and list card both width 1048 (x 268→1316), list top 431 > Add bottom 411; no old categories
+  heading/input; 6 defaults with trash icons; add “V15 Snack” synced to server → selected; trash
+  remove synced → fallback “Tea & food”; saved test expense appeared in list.
+- **Desktop Credit combined card + print enhancements:** merged Credit invoices and Payments received
+  into one full-width card — invoice list + compact `Payments received` sub-section showing payment
+  method/note/worker/date, allocation product names (or “advance”), and total received. Added
+  **Print all slips** button in the card header (`openPrintAllOptions`, target mode `"all"` with all
+  account invoices + payments). `buildSlip` rewritten with `collectSlipItems`/`PrintTarget`
+  (`invoice` | `all`), supports `excludedRefs` and `discount`: `SlipData` now carries mode, invoices,
+  included subtotal, discount, net total, paid on included items, balance on slip, payments, account
+  balance. Print options modal now includes: group toggles (default unpaid-only for single,
+  paid+unpaid for all), a **Products on this slip** checklist to untick/remove individual products,
+  and a **Discount on this slip (PKR)** box (printed only, ledger unchanged); preview disabled when
+  no products selected. Printable slip renders “Credit statement” for all mode with invoice refs per
+  item, a payments-received table (date, method, note/products, amount) for all mode, and summary
+  rows: total printed items, discount (if >0), total after discount, paid to date, balance due on
+  slip, account ledger balance. Local Electron test with 2 temp invoices (3 items, 1 seeded payment):
+  single slip excluded “V15 Item B” and discount 50 → printed “Invoice total (printed items) ₨ 500 /
+  Discount − ₨ 50 / Total after discount ₨ 450 / Paid to date ₨ 100 / Still to pay ₨ 350 / Account
+  balance (ledger) ₨ 900”; all-slips modal listed all 3 items, preview had “Credit statement · 2
+  invoices”, both refs, all items, payments section (Cash · V15 seed payment), discount 100 and
+  totals.
+- **Desktop Record sale printing:** added `PrintSale` data helpers from Order/PendingSale; receipt
+  card now has a **Print invoice** button next to New sale; each **Recent shop sales** row has a
+  **Print slip** button (`aria-label="Print slip for <reference>"`). Both open an in-app print
+  preview overlay (`.print-slip`) with ECD World header, “Shop sale invoice”, reference, date,
+  customer/phone, payment method, items with qty/rate/amount, subtotal/total, signature lines and
+  Close / **Print receipt** (calls `window.ecd.printPage()`); Escape closes. Local Electron test
+  created a temporary product + shop sale (`ECD-2026-0003`): receipt showed Print invoice, preview
+  contained reference/customer/item/rate 120/Cash; recent row Print slip reopened the same preview.
+- **Installer v2.6.0** built (`desktop/release/ECD World Manager Setup 2.6.0.exe`, 124.2 MB,
+  SYNC_KEY embedded); old 2.5.0 installer removed. Local Electron e2e reported no page/console
+  errors; cleanup left DB at `[52 products, 5 categories, 1 staff, 1 owner, 1 expense, 6 expense
+  categories, 2 credit accounts, 4 payment methods, 2 orders]`.
+
+---
+
 ## 2026-12-19 — Credit payment methods (dashboard + desktop), Credit layout & summary order, desktop collection browsers for Record sale/Products, equal-height panels (v2.5.0)
 
 - **Credit payment methods (data + sync):** new Prisma `CreditPaymentMethod` table (name PK, position,

@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDropdownPlacement } from "@/components/owner/use-dropdown-placement";
 
 export type LiveSearchSuggestion = {
   label: string;
@@ -34,7 +35,6 @@ export function OwnerLiveSearch({
   const [focused, setFocused] = useState(false);
   const [activeIndex, setActiveIndex] = useState(-1);
   const [pending, startTransition] = useTransition();
-  const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
   const timerRef = useRef<number | null>(null);
 
@@ -141,6 +141,7 @@ export function OwnerLiveSearch({
   // Dropdown opens only once the user starts typing, and lists only matches.
   const showDropdown = focused && value.trim().length > 0;
   const hasQuery = value.trim().length > 0;
+  const { rootRef, panelRef, placement, maxHeight } = useDropdownPlacement(showDropdown);
 
   return (
     <div ref={rootRef} className="relative flex-1">
@@ -205,9 +206,14 @@ export function OwnerLiveSearch({
 
       {showDropdown && (
         <div
+          ref={panelRef}
           id="owner-live-search-list"
           role="listbox"
-          className="absolute top-full right-0 left-0 z-40 mt-1.5 overflow-hidden rounded-2xl border border-line bg-white shadow-[0_18px_45px_-16px_rgba(27,58,44,0.45)]"
+          style={maxHeight ? { maxHeight } : undefined}
+          className={cn(
+            "absolute right-0 left-0 z-50 overflow-y-auto rounded-2xl border border-line bg-white shadow-[0_18px_45px_-16px_rgba(27,58,44,0.45)]",
+            placement === "up" ? "bottom-full mb-1.5" : "top-full mt-1.5",
+          )}
         >
           <p className="border-b border-line bg-shell/40 px-3.5 py-1.5 text-[0.62rem] font-semibold tracking-[0.14em] text-muted uppercase">
             Matches · {matches.length}

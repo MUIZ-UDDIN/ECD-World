@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ChevronDown, Loader2, Plus, Search, Trash2 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { useDropdownPlacement } from "@/components/owner/use-dropdown-placement";
 import {
   ownerAddCreditPaymentMethodAction,
   ownerRemoveCreditPaymentMethodAction,
@@ -30,8 +31,8 @@ export function CreditMethodPicker({
   const [busyName, setBusyName] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const { rootRef, panelRef, placement, maxHeight } = useDropdownPlacement(open);
 
   useEffect(() => {
     setItems(methods);
@@ -140,7 +141,14 @@ export function CreditMethodPicker({
       </button>
 
       {open && (
-        <div className="absolute top-full right-0 left-0 z-50 mt-1.5 min-w-[15rem] overflow-hidden rounded-xl border border-line bg-white shadow-[0_18px_45px_-16px_rgba(27,58,44,0.45)]">
+        <div
+          ref={panelRef}
+          style={maxHeight ? { maxHeight } : undefined}
+          className={cn(
+            "absolute right-0 left-0 z-50 min-w-[15rem] overflow-y-auto rounded-xl border border-line bg-white shadow-[0_18px_45px_-16px_rgba(27,58,44,0.45)]",
+            placement === "up" ? "bottom-full mb-1.5" : "top-full mt-1.5",
+          )}
+        >
           <div className="border-b border-line p-2">
             <div className="relative">
               <Search
