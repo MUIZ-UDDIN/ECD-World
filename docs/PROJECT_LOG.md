@@ -54,6 +54,18 @@ Newest first. One entry per working session.
   login works, page/console errors none, DB counts `[52,5,1,1,1,6,2]`.
 - **Desktop installer v2.4.1** built (`desktop/release/ECD World Manager Setup 2.4.1.exe`, unsigned,
   SYNC_KEY embedded in main); old 2.4.0 exe/blockmap removed; win-unpacked refreshed.
+- **Production verified live on `2b847e3` (`https://ecd-world.vercel.app`):** Expenses live search
+  (no dropdown on empty focus, “Matches” only for “Tea”, range preserved, clear) and category picker
+  (6 defaults incl. Tea & food, search filters to Bills & rent, add “V13 Prod Cat” → selected →
+  removed via trash icon, fallback to Tea & food, cleaned); Credit (no dropdown on empty focus,
+  “Matches” only, URL `?q=d+j`, ArrowDown+Enter selected `d j school nomal`, clear); Orders and Stock
+  live matching-only dropdowns; Team single panel (chips All accounts 2 / Owners 1 / Workers 1,
+  filter swaps rows, old headings gone, aligned Name/Username/Password boxes, hint below), toggle
+  created `v13prod` + `v13prod@example.com` (rows appeared, chips updated to 4/2/2; cleaned);
+  `/shop` dropdown (no empty dropdown, only “pink” match, click applied); header search dialog shows
+  Browse empty and only matches while typing; console errors none. Final DB: `[52,5,1,1,1,6,2]`,
+  categories `1:Tea & food … 6:Other`, real accounts `d j school nomal` + `testing2`, expense `woker`
+  20 intact, zero V13 test rows/owners/staff/guards.
 
 ---
 
